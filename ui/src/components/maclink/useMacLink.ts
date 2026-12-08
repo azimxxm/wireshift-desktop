@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MacLinkStatus } from "../../types";
+import { defineDict, getLang } from "../../i18n";
 
 const FAST_MS = 500;
 const IDLE_MS = 1500;
@@ -68,14 +69,22 @@ export const useMacLink = () => {
   return { status, speeds, refresh: tick };
 };
 
-/** "~8 daq", "45 s" */
+// plain helpers (no hook): the unit words follow the current language
+const units = defineDict({
+  uz: { s: "s", sec: "soniya", min: "daq", hour: "soat" },
+  en: { s: "s", sec: "sec", min: "min", hour: "h" },
+  ru: { s: "с", sec: "сек", min: "мин", hour: "ч" },
+});
+
+/** "~8 min", "45 s" */
 export const formatEta = (remaining: number, bps: number) => {
   if (bps < 64 * 1024 || remaining <= 0) return "—";
+  const u = units[getLang()];
   const secs = Math.round(remaining / bps);
-  if (secs < 60) return `${secs} s`;
+  if (secs < 60) return `${secs} ${u.s}`;
   const mins = Math.round(secs / 60);
-  if (mins < 60) return `~${mins} daq`;
-  return `~${Math.floor(mins / 60)} soat ${mins % 60} daq`;
+  if (mins < 60) return `~${mins} ${u.min}`;
+  return `~${Math.floor(mins / 60)} ${u.hour} ${mins % 60} ${u.min}`;
 };
 
 export const formatSpeed = (bps: number) => {
@@ -85,9 +94,10 @@ export const formatSpeed = (bps: number) => {
 };
 
 export const formatDuration = (ms: number) => {
+  const u = units[getLang()];
   const secs = Math.max(Math.round(ms / 1000), 1);
-  if (secs < 60) return `${secs} soniya`;
+  if (secs < 60) return `${secs} ${u.sec}`;
   const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins} daq ${secs % 60} s`;
-  return `${Math.floor(mins / 60)} soat ${mins % 60} daq`;
+  if (mins < 60) return `${mins} ${u.min} ${secs % 60} ${u.s}`;
+  return `${Math.floor(mins / 60)} ${u.hour} ${mins % 60} ${u.min}`;
 };

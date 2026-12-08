@@ -11,6 +11,52 @@ import {
 import { MediaItem } from "../types";
 import { formatBytes, mediaUrl } from "../utils/format";
 import { titlebarProps } from "../utils/windowDrag";
+import { defineDict, useT } from "../i18n";
+
+const dict = defineDict({
+  uz: {
+    zoomHint: "Ikki marta bosing yoki ⌘ + scroll — kattalashtirish",
+    select: "Tanlash",
+    selectHint: "Tanlash (Enter)",
+    selected: "Tanlangan",
+    closeHint: "Yopish (Esc)",
+    readFailed: "Faylni telefondan o'qib bo'lmadi",
+    aaeTitle: "Rasm tahriri fayli (AAE)",
+    checkPhone: "Telefon ulanganini va ekrani ochiqligini tekshiring.",
+    aaeDesc: "iPhone Photos'dagi kesish, filtr va boshqa tahrirlar shu faylda saqlanadi. Rasm bilan birga saqlansa, tahrirlar yo'qolmaydi.",
+    noPreview: "Bu fayl turini oldindan ko'rib bo'lmaydi.",
+    prev: "Oldingi (←)",
+    next: "Keyingi (→)",
+  },
+  en: {
+    zoomHint: "Double-click or ⌘ + scroll to zoom",
+    select: "Select",
+    selectHint: "Select (Enter)",
+    selected: "Selected",
+    closeHint: "Close (Esc)",
+    readFailed: "Couldn't read the file from the iPhone",
+    aaeTitle: "Photo edit file (AAE)",
+    checkPhone: "Make sure the iPhone is connected and unlocked.",
+    aaeDesc: "Crops, filters and other edits made in iPhone Photos are stored in this file. If you export it with the photo, your edits are preserved.",
+    noPreview: "This file type can't be previewed.",
+    prev: "Previous (←)",
+    next: "Next (→)",
+  },
+  ru: {
+    select: "Выбрать",
+    zoomHint: "Двойной щелчок или ⌘ + прокрутка — увеличить",
+    selectHint: "Выбрать (Enter)",
+    selected: "Выбрано",
+    closeHint: "Закрыть (Esc)",
+    readFailed: "Не удалось прочитать файл с iPhone",
+    aaeTitle: "Файл правок фото (AAE)",
+    checkPhone: "Убедитесь, что iPhone подключён и разблокирован.",
+    aaeDesc: "Обрезка, фильтры и другие правки из «Фото» на iPhone хранятся в этом файле. Если сохранить его вместе с фото, правки не потеряются.",
+    noPreview: "Предпросмотр этого типа файла недоступен.",
+    prev: "Назад (←)",
+    next: "Вперёд (→)",
+  },
+});
 
 interface QuickLookProps {
   items: MediaItem[];
@@ -24,6 +70,9 @@ interface QuickLookProps {
 }
 
 /** Quick Look style preview. Video and full-size photos stream from the phone (no download). */
+const MAX_ZOOM = 5;
+const DOUBLE_CLICK_ZOOM = 2.5;
+
 export const QuickLook: React.FC<QuickLookProps> = ({
   items,
   index,
@@ -34,14 +83,28 @@ export const QuickLook: React.FC<QuickLookProps> = ({
   onNavigate,
   onClose,
 }) => {
+  const t = useT(dict);
   const item = items[index];
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  // photo zoom: 1 = fit; the zoom point follows the mouse so moving it pans
+  const [zoom, setZoom] = useState(1);
+  const [origin, setOrigin] = useState("50% 50%");
 
   useEffect(() => {
     setLoading(true);
     setFailed(false);
+    setZoom(1);
+    setOrigin("50% 50%");
   }, [item?.path]);
+
+  const followMouse = (e: React.MouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * 100;
+    const y = ((e.clientY - r.top) / r.height) * 100;
+    setOrigin(`${Math.min(100, Math.max(0, x))}% ${Math.min(100, Math.max(0, y))}%`);
+  };
+  const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(1, z));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -54,6 +117,15 @@ export const QuickLook: React.FC<QuickLookProps> = ({
       } else if (e.key === "ArrowLeft" && index > 0) {
         e.preventDefault();
         onNavigate(index - 1);
+      } else if ((e.key === "+" || e.key === "=") && item?.kind === "photo") {
+        e.preventDefault();
+        setZoom((z) => clampZoom(z * 1.5));
+      } else if (e.key === "-" && item?.kind === "photo") {
+        e.preventDefault();
+        setZoom((z) => clampZoom(z / 1.5));
+      } else if (e.key === "0") {
+        e.preventDefault();
+        setZoom(1);
       } else if (e.key === "Enter" && item) {
         e.preventDefault();
         onToggleSelect(item.path);
@@ -96,15 +168,15 @@ export const QuickLook: React.FC<QuickLookProps> = ({
           <button
             className={`ws-btn ${selected ? "ws-btn-primary" : ""}`}
             onClick={() => onToggleSelect(item.path)}
-            title="Tanlash (Enter)"
+            title={t("selectHint")}
           >
             {selected && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
-            {selected ? "Tanlangan" : "Tanlash"}
+            {selected ? t("selected") : t("select")}
           </button>
           <button
             className="ws-icon-btn"
             onClick={onClose}
-            title="Yopish (Esc)"
+            title={t("closeHint")}
           >
             <X className="w-4 h-4" />
           </button>
@@ -145,17 +217,40 @@ export const QuickLook: React.FC<QuickLookProps> = ({
                   className="max-w-full max-h-[calc(100vh-88px)] rounded-md blur-[2px]"
                 />
               )}
-              <img
-                key={item.path}
-                src={src}
-                alt={item.name}
-                onLoad={() => setLoading(false)}
-                onError={() => {
-                  setFailed(true);
-                  setLoading(false);
+              <div
+                className="overflow-hidden rounded-md"
+                onMouseMove={(e) => zoom > 1 && followMouse(e)}
+                onWheel={(e) => {
+                  // trackpad pinch arrives as ctrl+wheel; ⌘+scroll zooms too
+                  if (!e.ctrlKey && !e.metaKey) return;
+                  followMouse(e);
+                  setZoom((z) => clampZoom(z * Math.exp(-e.deltaY * 0.01)));
                 }}
-                className={`max-w-full max-h-[calc(100vh-88px)] rounded-md ${loading ? "absolute opacity-0" : ""}`}
-              />
+                onDoubleClick={(e) => {
+                  followMouse(e);
+                  setZoom((z) => (z > 1 ? 1 : DOUBLE_CLICK_ZOOM));
+                }}
+                title={t("zoomHint")}
+              >
+                <img
+                  key={item.path}
+                  src={src}
+                  alt={item.name}
+                  draggable={false}
+                  onLoad={() => setLoading(false)}
+                  onError={() => {
+                    setFailed(true);
+                    setLoading(false);
+                  }}
+                  style={{ transform: `scale(${zoom})`, transformOrigin: origin }}
+                  className={`max-w-full max-h-[calc(100vh-88px)] transition-transform duration-100 ${zoom > 1 ? "cursor-zoom-out" : "cursor-zoom-in"} ${loading ? "absolute opacity-0" : ""}`}
+                />
+              </div>
+              {zoom > 1 && (
+                <span className="absolute bottom-2 right-2 px-2 h-6 rounded-md bg-black/60 text-white text-[11px] tabular-nums flex items-center pointer-events-none">
+                  {Math.round(zoom * 100)}%
+                </span>
+              )}
             </>
           )}
 
@@ -174,17 +269,17 @@ export const QuickLook: React.FC<QuickLookProps> = ({
               )}
               <p className="text-[13px] text-white">
                 {failed
-                  ? "Faylni telefondan o'qib bo'lmadi"
+                  ? t("readFailed")
                   : item.kind === "sidecar"
-                    ? "Rasm tahriri fayli (AAE)"
+                    ? t("aaeTitle")
                     : item.extension}
               </p>
               <p className="text-[12px] max-w-sm">
                 {failed
-                  ? "Telefon ulanganini va ekrani ochiqligini tekshiring."
+                  ? t("checkPhone")
                   : item.kind === "sidecar"
-                    ? "iPhone Photos'dagi kesish, filtr va boshqa tahrirlar shu faylda saqlanadi. Rasm bilan birga saqlansa, tahrirlar yo'qolmaydi."
-                    : "Bu fayl turini oldindan ko'rib bo'lmaydi."}
+                    ? t("aaeDesc")
+                    : t("noPreview")}
               </p>
             </div>
           )}
@@ -205,7 +300,7 @@ export const QuickLook: React.FC<QuickLookProps> = ({
               e.stopPropagation();
               onNavigate(index - 1);
             }}
-            title="Oldingi (←)"
+            title={t("prev")}
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -217,7 +312,7 @@ export const QuickLook: React.FC<QuickLookProps> = ({
               e.stopPropagation();
               onNavigate(index + 1);
             }}
-            title="Keyingi (→)"
+            title={t("next")}
           >
             <ChevronRight className="w-5 h-5" />
           </button>

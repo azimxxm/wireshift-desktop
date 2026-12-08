@@ -1,3 +1,4 @@
+mod app_icon;
 pub mod device;
 mod maclink;
 mod media_protocol;
@@ -23,8 +24,11 @@ async fn get_default_export_dir() -> Result<String, String> {
 
 #[tauri::command]
 async fn fetch_media_catalog(udid: String) -> Result<serde_json::Value, String> {
-    let catalog = FileExporter::fetch_media_catalog(&udid).await?;
-    Ok(serde_json::to_value(catalog).map_err(|e| e.to_string())?)
+    // "Recently Deleted" files still sit in DCIM; the gallery and exports must not see them
+    let (catalog, trashed) = device::exporter::MediaCatalogSummary::fetch_visible(&udid).await?;
+    let mut value = serde_json::to_value(catalog).map_err(|e| e.to_string())?;
+    value["trashed"] = serde_json::to_value(trashed).map_err(|e| e.to_string())?;
+    Ok(value)
 }
 
 #[tauri::command]
@@ -33,8 +37,9 @@ async fn export_selected_media(
     destination_dir: String,
     paths: Vec<String>,
     keep_albums: bool,
+    parallel: Option<usize>,
 ) -> Result<usize, String> {
-    FileExporter::export_selected_items(&udid, &destination_dir, paths, keep_albums).await
+    FileExporter::export_selected_items(&udid, &destination_dir, paths, keep_albums, parallel.unwrap_or(2)).await
 }
 
 /// Which of these (path, size) pairs are not saved on the Mac yet
@@ -120,6 +125,264 @@ async fn diagnose_cable_speed(udid: String, product_type: String) -> Result<serd
 async fn run_cable_benchmark(udid: String) -> Result<serde_json::Value, String> {
     let res = FileExporter::run_cable_speed_test(&udid).await?;
     Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+}
+
+/// Files > "On My iPhone" app folders: list one folder inside an app
+#[tauri::command]
+async fn app_files_list(udid: String, bundle_id: String, path: String) -> Result<Vec<device::app_files::AppFileEntry>, String> {
+    device::app_files::list_dir(&udid, &bundle_id, &path).await
+}
+
+#[tauri::command]
+async fn app_files_export(
+    udid: String,
+    bundle_id: String,
+    app_name: String,
+    destination_dir: String,
+    paths: Vec<String>,
+) -> Result<usize, String> {
+    device::app_files::export(&udid, &bundle_id, &app_name, &destination_dir, paths).await
+}
+
+#[tauri::command]
+async fn app_files_saved(
+    destination_dir: String,
+    app_name: String,
+    entries: Vec<(String, u64, bool)>,
+) -> Result<Vec<String>, String> {
+    Ok(device::app_files::saved_paths(&destination_dir, &app_name, entries).await)
+}
+
+/// Show the saved copy (or the app's folder when path is empty) in Finder
+#[tauri::command]
+async fn app_files_reveal(destination_dir: String, app_name: String, path: String) -> Result<(), String> {
+    let local = device::app_files::local_copy(&destination_dir, &app_name, &path)?;
+    if !local.exists() {
+        return Err("Fayl Mac'da topilmadi".into());
+    }
+    let mut cmd = tokio::process::Command::new("/usr/bin/open");
+    if !path.is_empty() {
+        cmd.arg("-R");
+    }
+    let status = cmd.arg(&local).status().await.map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("Finder'da ochib bo'lmadi".into());
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct TrashResult {
+    trashed: Vec<String>,
+    missing: Vec<String>,
+}
+
+/// Move the Mac copies of these phone files to the Trash (can be put back from Finder)
+#[tauri::command]
+async fn trash_saved_files(destination_dir: String, device_paths: Vec<String>) -> Result<TrashResult, String> {
+    let mut found = Vec::new();
+    let mut result = TrashResult { trashed: Vec::new(), missing: Vec::new() };
+    for p in device_paths {
+        match FileExporter::find_saved_copy(&destination_dir, &p) {
+            Some(local) => found.push((p, local)),
+            None => result.missing.push(p),
+        }
+    }
+    if found.is_empty() {
+        return Ok(result);
+    }
+    let locals: Vec<_> = found.iter().map(|(_, l)| l.clone()).collect();
+    tokio::task::spawn_blocking(move || trash::delete_all(&locals))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Savatga tashlab bo'lmadi: {}", e))?;
+    result.trashed = found.into_iter().map(|(p, _)| p).collect();
+    Ok(result)
+}
+
+/// "/DCIM/107APPLE/IMG_1.PNG" -> "107APPLE/IMG_1.PNG" (what the ImageCapture helper expects)
+fn camera_file_id(device_path: &str) -> Option<String> {
+    let mut parts = device_path.trim_start_matches('/').split('/');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some("DCIM"), Some(album), Some(name), None) => Some(format!("{}/{}", album, name)),
+        _ => None,
+    }
+}
+
+static PHONE_DELETE_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static PHONE_DELETE_CANCELLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// seconds one helper run waits for an unlocked, allowed phone
+const PHONE_DELETE_ATTEMPT_SECS: u64 = 8;
+/// 15 x 8 s = about 2 minutes in total, like before
+const PHONE_DELETE_ATTEMPTS: u32 = 15;
+
+/// Stops a running phone delete (Cancel in the dialog). Files already deleted stay deleted.
+#[tauri::command]
+fn cancel_phone_delete() {
+    PHONE_DELETE_CANCELLED.store(true, std::sync::atomic::Ordering::SeqCst);
+    let pid = PHONE_DELETE_PID.swap(0, std::sync::atomic::Ordering::SeqCst);
+    if pid != 0 {
+        // SAFETY: plain kill(2) on the helper we spawned
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+    }
+}
+
+/// One helper run; returns its exit status and stdout. Progress lines go to the log live.
+async fn run_phone_delete_once(udid: &str, ids: &[String]) -> Result<(std::process::ExitStatus, Vec<u8>), String> {
+    let mut child = Bridge::tokio_cmd("wsmedia")
+        .kill_on_drop(true)
+        .arg("phone-delete")
+        .arg("--udid")
+        .arg(udid)
+        .arg("--timeout")
+        .arg(PHONE_DELETE_ATTEMPT_SECS.to_string())
+        .arg("--files")
+        .arg(ids.join(","))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("wsmedia ishga tushmadi: {}", e))?;
+    PHONE_DELETE_PID.store(child.id().unwrap_or(0), std::sync::atomic::Ordering::SeqCst);
+    let stderr = child.stderr.take();
+    let log_task = tokio::spawn(async move {
+        use tokio::io::AsyncBufReadExt;
+        if let Some(err) = stderr {
+            let mut lines = tokio::io::BufReader::new(err).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                tracing::info!("wsmedia: {}", line);
+            }
+        }
+    });
+    let mut stdout_buf = Vec::new();
+    let stdout = child.stdout.take();
+    let run = async {
+        if let Some(mut so) = stdout {
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut so, &mut stdout_buf).await;
+        }
+        child.wait().await
+    };
+    // the helper has its own timeout; this one only guards against a hung process
+    let status = tokio::time::timeout(std::time::Duration::from_secs(PHONE_DELETE_ATTEMPT_SECS + 60), run).await;
+    PHONE_DELETE_PID.store(0, std::sync::atomic::Ordering::SeqCst);
+    let _ = log_task.await;
+    let status = status
+        .map_err(|_| "Telefon javob bermadi".to_string())?
+        .map_err(|e| format!("wsmedia xatosi: {}", e))?;
+    tracing::info!("phone delete attempt: status={} stdout={}", status, String::from_utf8_lossy(&stdout_buf).trim());
+    Ok((status, stdout_buf))
+}
+
+/// Delete photos/videos on the iPhone through ImageCaptureCore (wsmedia helper),
+/// so iOS Photos removes them properly. Only files listed here are touched.
+#[tauri::command]
+async fn phone_delete_files(
+    udid: String,
+    device_paths: Vec<String>,
+    sizes: Option<Vec<u64>>,
+) -> Result<serde_json::Value, String> {
+    let mut ids = Vec::new();
+    let mut unsupported = Vec::new();
+    // helper answers with the ids we sent; remember which device path each one was
+    let mut by_id: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for (i, p) in device_paths.iter().enumerate() {
+        match camera_file_id(p) {
+            Some(id) => {
+                // the size tells same-named files apart when folder names differ
+                let id = match sizes.as_ref().and_then(|s| s.get(i)) {
+                    Some(size) => format!("{}#{}", id, size),
+                    None => id,
+                };
+                by_id.insert(id.clone(), p.clone());
+                ids.push(id);
+            }
+            None => unsupported.push(p.clone()),
+        }
+    }
+    if ids.is_empty() {
+        return Err("Bu fayllarni telefondan o'chirib bo'lmaydi".into());
+    }
+    tracing::info!("phone delete: {} file(s)", ids.len());
+    PHONE_DELETE_CANCELLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    // A helper started before the user clicks "Allow" (or unlocks the phone) keeps seeing
+    // the phone as restricted, so short attempts are retried with a fresh process instead.
+    let mut attempt = 0;
+    let out = loop {
+        attempt += 1;
+        let (status, stdout_buf) = run_phone_delete_once(&udid, &ids).await?;
+        if PHONE_DELETE_CANCELLED.load(std::sync::atomic::Ordering::SeqCst) || status.code().is_none() {
+            return Err("Bekor qilindi".into());
+        }
+        let locked = serde_json::from_slice::<serde_json::Value>(&stdout_buf)
+            .ok()
+            .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(|c| c == "locked"))
+            .unwrap_or(false);
+        if locked && attempt < PHONE_DELETE_ATTEMPTS {
+            tracing::info!("phone delete: phone locked or not allowed yet, retrying ({}/{})", attempt, PHONE_DELETE_ATTEMPTS);
+            continue;
+        }
+        break std::process::Output { status, stdout: stdout_buf, stderr: Vec::new() };
+    };
+    let mut json: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .map_err(|_| format!("wsmedia javobi tushunarsiz: {}", String::from_utf8_lossy(&out.stderr).trim()))?;
+    if let Some(err) = json.get("error").and_then(|e| e.as_str()) {
+        return Err(err.to_string());
+    }
+    // map "107APPLE/IMG_1.PNG" back to the full device paths the UI uses
+    let back = |v: &serde_json::Value| -> serde_json::Value {
+        match v.as_str() {
+            Some(id) => serde_json::Value::String(by_id.get(id).cloned().unwrap_or_else(|| format!("/DCIM/{}", id))),
+            None => v.clone(),
+        }
+    };
+    for key in ["deleted", "not_found"] {
+        if let Some(arr) = json.get_mut(key).and_then(|a| a.as_array_mut()) {
+            for item in arr.iter_mut() {
+                *item = back(item);
+            }
+        }
+    }
+    json["unsupported"] = serde_json::json!(unsupported);
+    Ok(json)
+}
+
+/// Clean-up analysis of the phone library; progress goes out as "analysis-progress" events
+#[tauri::command]
+async fn analyze_library(
+    app: tauri::AppHandle,
+    udid: String,
+    large_mb: Option<u64>,
+    similar: Option<f64>,
+) -> Result<device::analysis::Report, String> {
+    use tauri::Emitter;
+    let large = large_mb.unwrap_or(500) * 1024 * 1024;
+    let emit = move |stage: &str, done: usize, total: usize| {
+        let _ = app.emit("analysis-progress", serde_json::json!({ "stage": stage, "done": done, "total": total }));
+    };
+    let similar = similar.unwrap_or(device::analysis::SIMILAR_DEFAULT);
+    device::analysis::run(&udid, large, similar, &emit).await
+}
+
+/// Last analysis for this phone (instant, from the cache)
+#[tauri::command]
+async fn cached_analysis(udid: String) -> Result<Option<device::analysis::Report>, String> {
+    Ok(device::analysis::load_cached(&udid).await)
+}
+
+/// Select the saved copy of a phone file in Finder
+#[tauri::command]
+async fn reveal_saved_file(destination_dir: String, device_path: String) -> Result<(), String> {
+    let local = FileExporter::find_saved_copy(&destination_dir, &device_path)
+        .ok_or_else(|| "Fayl Mac'da topilmadi".to_string())?;
+    let status = tokio::process::Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(&local)
+        .status()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("Finder'da ochib bo'lmadi".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -378,6 +641,56 @@ async fn maclink_reveal_received() -> Result<(), String> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Chosen logo from Settings, PNG bytes (None = the bundle icon)
+#[tauri::command]
+async fn set_app_icon(app: tauri::AppHandle, png: Option<Vec<u8>>) -> Result<(), String> {
+    const MAX_ICON_BYTES: usize = 4 * 1024 * 1024;
+    if png.as_ref().is_some_and(|b| b.len() > MAX_ICON_BYTES) {
+        return Err("icon is too large".into());
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(app_icon::set_dock_icon(png.as_deref()));
+    })
+    .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())?
+}
+
+/// Slider moved: rebuild "similar" from saved Vision distances (no phone, no Vision).
+/// None = no saved scan yet, the UI runs a full analysis instead.
+#[tauri::command]
+async fn regroup_similar(udid: String, similar: f64) -> Result<Option<device::analysis::Report>, String> {
+    Ok(device::analysis::regroup(&udid, similar).await)
+}
+
+#[derive(serde::Serialize)]
+struct DiskSpace {
+    free_bytes: u64,
+    total_bytes: u64,
+}
+
+/// Free space on the volume that holds `path` (the folder may not exist yet)
+#[tauri::command]
+async fn disk_space(path: String) -> Result<DiskSpace, String> {
+    let mut dir = FileExporter::resolve_path(&path);
+    while !dir.exists() {
+        dir = dir.parent().ok_or("no existing folder in path")?.to_path_buf();
+    }
+    tokio::task::spawn_blocking(move || {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: c is a valid NUL-terminated path and st is a writable statvfs
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        let frag = st.f_frsize as u64;
+        Ok(DiskSpace { free_bytes: st.f_bavail as u64 * frag, total_bytes: st.f_blocks as u64 * frag })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 pub fn run() {
     // logs go to stderr (Console.app / terminal); without this every tracing call is dropped
     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).try_init();
@@ -403,6 +716,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            set_app_icon,
+            cancel_phone_delete,
+            disk_space,
+            regroup_similar,
             get_connected_devices,
             refresh_device,
             check_system_status,
@@ -452,7 +769,16 @@ pub fn run() {
             maclink_clear_finished,
             maclink_set_receive_dir,
             maclink_forget_trusted,
-            maclink_reveal_received
+            maclink_reveal_received,
+            reveal_saved_file,
+            trash_saved_files,
+            phone_delete_files,
+            analyze_library,
+            cached_analysis,
+            app_files_list,
+            app_files_export,
+            app_files_saved,
+            app_files_reveal
         ])
         .run(tauri::generate_context!())
         .expect("error while running WireShift desktop application");

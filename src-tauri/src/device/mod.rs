@@ -1,9 +1,12 @@
+pub mod analysis;
+pub mod app_files;
 pub mod bridge;
 pub mod detector;
 pub mod exporter;
 pub mod importer;
 pub mod model;
 pub mod native;
+pub mod photos_db;
 
 pub use bridge::Bridge;
 pub use detector::DeviceDetector;

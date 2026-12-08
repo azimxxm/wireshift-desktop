@@ -19,12 +19,69 @@ import {
   Smartphone,
   Image as ImageIcon,
   CheckCircle2,
+  FolderOpen,
 } from "lucide-react";
 import { MediaCatalogSummary, MediaItem } from "../types";
 import { PageHeader } from "./PageHeader";
 import { QuickLook } from "./QuickLook";
 import { formatBytes, formatShortDate } from "../utils/format";
 import type { ExportResult } from "../App";
+import { defineDict, useT } from "../i18n";
+import { DeleteDialog, DeleteOutcome } from "./DeleteDialog";
+
+const dict = defineDict({
+  uz: {
+    all: "Barchasi", videos: "Videolar", photos: "Rasmlar", other: "Boshqa",
+    gallery: "Galereya", count: "{n} ta", search: "Qidirish", sort: "Saralash",
+    newest: "Eng yangilari", oldest: "Eng eskilari", sizeDesc: "Eng kattalari", byName: "Nomi bo'yicha",
+    grid: "Katakchalar", list: "Ro'yxat",
+    openFolder: "Saqlash papkasini ochish", openFolderAt: "Saqlash papkasini ochish: {path}",
+    refresh: "Yangilash (⌘R)", stop: "To'xtatish", cancel: "Bekor qilish",
+    saveToMac: "Mac'ga saqlash", deleteBtn: "O'chirish…", saveTo: "Saqlash joyi: {path}",
+    savedCount: "{n} ta saqlandi", allSaved: "Hammasi oldin saqlangan", reveal: "Ko'rsatish",
+    thumbSize: "Katakcha o'lchami", selectAll: "Hammasini tanlash",
+    noDevice: "iPhone ulanmagan", noDeviceText: "Galereyani ko'rish uchun telefonni kabel bilan ulang.",
+    reading: "iPhone xotirasi o'qilmoqda…", readingText: "Bir necha soniya vaqt oladi.",
+    nothing: "Hech narsa topilmadi", nothingText: "Boshqa so'z yoki bo'limni tanlab ko'ring.",
+    savedReveal: "Mac'ga saqlangan · Finder'da ko'rsatish",
+    view: "Ko'rish (Space)", saved: "Saqlangan",
+    colName: "Nomi", colSize: "Hajmi", colAlbum: "Albom", colDate: "Sana",
+  },
+  en: {
+    all: "All", videos: "Videos", photos: "Photos", other: "Other",
+    gallery: "Gallery", count: "{n} items", search: "Search", sort: "Sort",
+    newest: "Newest First", oldest: "Oldest First", sizeDesc: "Largest First", byName: "By Name",
+    grid: "Grid", list: "List",
+    openFolder: "Open Save Folder", openFolderAt: "Open Save Folder: {path}",
+    refresh: "Refresh (⌘R)", stop: "Stop", cancel: "Cancel",
+    saveToMac: "Save to Mac", deleteBtn: "Delete…", saveTo: "Save location: {path}",
+    savedCount: "{n} saved", allSaved: "All already saved", reveal: "Show",
+    thumbSize: "Thumbnail size", selectAll: "Select All",
+    noDevice: "No iPhone connected", noDeviceText: "Connect your iPhone with a cable to browse the gallery.",
+    reading: "Reading iPhone storage…", readingText: "This takes a few seconds.",
+    nothing: "Nothing found", nothingText: "Try a different search term or category.",
+    savedReveal: "Saved to Mac · Show in Finder",
+    view: "Preview (Space)", saved: "Saved",
+    colName: "Name", colSize: "Size", colAlbum: "Album", colDate: "Date",
+  },
+  ru: {
+    all: "Все", videos: "Видео", photos: "Фото", other: "Другое",
+    gallery: "Галерея", count: "{n} шт.", search: "Поиск", sort: "Сортировка",
+    newest: "Сначала новые", oldest: "Сначала старые", sizeDesc: "Сначала крупные", byName: "По имени",
+    grid: "Сетка", list: "Список",
+    openFolder: "Открыть папку сохранения", openFolderAt: "Открыть папку сохранения: {path}",
+    refresh: "Обновить (⌘R)", stop: "Остановить", cancel: "Отменить",
+    saveToMac: "Сохранить на Mac", deleteBtn: "Удалить…", saveTo: "Папка сохранения: {path}",
+    savedCount: "Сохранено: {n}", allSaved: "Всё уже сохранено", reveal: "Показать",
+    thumbSize: "Размер миниатюр", selectAll: "Выбрать все",
+    noDevice: "iPhone не подключён", noDeviceText: "Подключите iPhone кабелем, чтобы открыть галерею.",
+    reading: "Чтение памяти iPhone…", readingText: "Это займёт несколько секунд.",
+    nothing: "Ничего не найдено", nothingText: "Попробуйте другой запрос или раздел.",
+    savedReveal: "Сохранено на Mac · Показать в Finder",
+    view: "Просмотр (Пробел)", saved: "Сохранено",
+    colName: "Имя", colSize: "Размер", colAlbum: "Альбом", colDate: "Дата",
+  },
+});
 
 type FilterTab = "video" | "photo" | "other" | "all";
 type SortKey = "newest" | "oldest" | "size-desc" | "name";
@@ -108,6 +165,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
   thumbSize,
   onThumbSizeChange,
 }) => {
+  const t = useT(dict);
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("newest");
@@ -121,6 +179,12 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const requestedThumbs = useRef<Set<string>>(new Set());
+  // Paths already on the Mac (same name + size), shown dimmed with a green check
+  const [savedPaths, setSavedPaths] = useState<Set<string>>(new Set());
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState<string | null>(null);
+  // bumped after files go to the Trash so the saved marks are re-checked
+  const [savedVersion, setSavedVersion] = useState(0);
 
   const counts = useMemo(() => {
     const c = {
@@ -219,6 +283,44 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
   useEffect(() => {
     requestedThumbs.current.clear()
   }, [catalog])
+
+  // Check which files are already saved. Gallery saves flat, the Transfer page keeps
+  // album folders, so a file counts as saved if it exists in either layout.
+  // Re-runs when an export ends (isExporting flips back to false).
+  useEffect(() => {
+    if (!catalog?.items.length || !destinationDir || isExporting) return;
+    let cancelled = false;
+    const items = catalog.items.map((i) => [i.path, i.size_bytes]);
+    const check = (keepAlbums: boolean) =>
+      invoke<string[]>("filter_new_files", {
+        destinationDir,
+        items,
+        keepAlbums,
+      });
+    Promise.all([check(false), check(true)])
+      .then(([flatNew, albumNew]) => {
+        if (cancelled) return;
+        const missingFlat = new Set(flatNew);
+        const missingAlbum = new Set(albumNew);
+        setSavedPaths(
+          new Set(
+            catalog.items
+              .filter((i) => !missingFlat.has(i.path) || !missingAlbum.has(i.path))
+              .map((i) => i.path),
+          ),
+        );
+      })
+      .catch((e) => console.debug("Saved-files check error:", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [catalog, destinationDir, isExporting, savedVersion]);
+
+  const revealSaved = (path: string) => {
+    invoke("reveal_saved_file", { destinationDir, devicePath: path }).catch(
+      (e) => console.debug("Reveal error:", e),
+    );
+  };
 
   // New phone -> fresh thumbnails
   useEffect(() => {
@@ -319,22 +421,22 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
 
   const visibleItems = filteredItems.slice(0, visibleLimit);
   const tabs: { id: FilterTab; label: string; count: number }[] = [
-    { id: "all", label: "Barchasi", count: counts.all },
-    { id: "video", label: "Videolar", count: counts.video },
-    { id: "photo", label: "Rasmlar", count: counts.photo },
+    { id: "all", label: t("all"), count: counts.all },
+    { id: "video", label: t("videos"), count: counts.video },
+    { id: "photo", label: t("photos"), count: counts.photo },
     // only when the phone really has non-media files (e.g. old voice memos)
     ...(counts.other > 0
-      ? [{ id: "other" as FilterTab, label: "Boshqa", count: counts.other }]
+      ? [{ id: "other" as FilterTab, label: t("other"), count: counts.other }]
       : []),
   ];
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PageHeader
-        title="Galereya"
+        title={t("gallery")}
         subtitle={
           catalog
-            ? `${counts.all} ta · ${formatBytes(catalog.total_bytes)}`
+            ? `${t("count", { n: counts.all })} · ${formatBytes(catalog.total_bytes)}`
             : undefined
         }
       >
@@ -345,7 +447,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Qidirish"
+            placeholder={t("search")}
             className="ws-field w-48 pl-7 pr-2"
           />
         </div>
@@ -353,19 +455,19 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as SortKey)}
           className="ws-field"
-          title="Saralash"
+          title={t("sort")}
         >
-          <option value="newest">Eng yangilari</option>
-          <option value="oldest">Eng eskilari</option>
-          <option value="size-desc">Eng kattalari</option>
-          <option value="name">Nomi bo'yicha</option>
+          <option value="newest">{t("newest")}</option>
+          <option value="oldest">{t("oldest")}</option>
+          <option value="size-desc">{t("sizeDesc")}</option>
+          <option value="name">{t("byName")}</option>
         </select>
         <div className="flex">
           <button
             className="ws-icon-btn"
             aria-pressed={viewMode === "grid"}
             onClick={() => setViewMode("grid")}
-            title="Katakchalar"
+            title={t("grid")}
           >
             <LayoutGrid className="w-4 h-4" />
           </button>
@@ -373,16 +475,28 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
             className="ws-icon-btn"
             aria-pressed={viewMode === "list"}
             onClick={() => setViewMode("list")}
-            title="Ro'yxat"
+            title={t("list")}
           >
             <List className="w-4 h-4" />
           </button>
         </div>
         <button
           className="ws-icon-btn"
+          onClick={onOpenFolder}
+          disabled={!destinationDir}
+          title={
+            destinationDir
+              ? t("openFolderAt", { path: destinationDir })
+              : t("openFolder")
+          }
+        >
+          <FolderOpen className="w-4 h-4" />
+        </button>
+        <button
+          className="ws-icon-btn"
           onClick={onRefreshCatalog}
           disabled={isLoading || !hasDevice}
-          title="Yangilash (⌘R)"
+          title={t("refresh")}
         >
           <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
         </button>
@@ -391,14 +505,14 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
       {/* filter + selection bar */}
       <div className="h-11 shrink-0 flex items-center justify-between gap-4 px-5 border-b border-[var(--ws-separator)]">
         <div className="ws-segmented">
-          {tabs.map((t) => (
+          {tabs.map((tab) => (
             <button
-              key={t.id}
-              aria-pressed={activeTab === t.id}
-              onClick={() => setActiveTab(t.id)}
+              key={tab.id}
+              aria-pressed={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
             >
-              {t.label}
-              <span className="tabular-nums opacity-60">{t.count}</span>
+              {tab.label}
+              <span className="tabular-nums opacity-60">{tab.count}</span>
             </button>
           ))}
         </div>
@@ -414,7 +528,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
               </span>
               {onCancelExport && (
                 <button className="ws-btn" onClick={onCancelExport}>
-                  To'xtatish
+                  {t("stop")}
                 </button>
               )}
             </>
@@ -422,7 +536,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
             <>
               <span className="text-[12px] tabular-nums text-[var(--ws-label-2)] whitespace-nowrap">
                 <span className="text-white font-medium">
-                  {selectedPaths.size} ta
+                  {t("count", { n: selectedPaths.size })}
                 </span>{" "}
                 · {formatBytes(selectedTotalBytes)}
               </span>
@@ -431,28 +545,36 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                 onClick={() => setSelectedPaths(new Set())}
                 title="Esc"
               >
-                Bekor qilish
+                {t("cancel")}
+              </button>
+              <button className="ws-btn" onClick={() => setDeleteOpen(true)}>
+                {t("deleteBtn")}
               </button>
               <button
                 className="ws-btn ws-btn-primary"
                 onClick={handleStartExport}
                 title={
-                  destinationDir ? `Saqlash joyi: ${destinationDir}` : undefined
+                  destinationDir ? t("saveTo", { path: destinationDir }) : undefined
                 }
               >
-                Mac'ga saqlash
+                {t("saveToMac")}
               </button>
             </>
           ) : (
             <>
-              {exportResult && (
+              {deleteMessage && (
+                <span className="text-[12px] text-[var(--ws-label-2)] truncate max-w-72">
+                  {deleteMessage}
+                </span>
+              )}
+              {exportResult && !deleteMessage && (
                 <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--ws-green)]">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   {exportResult.copied > 0
-                    ? `${exportResult.copied} ta saqlandi`
-                    : "Hammasi oldin saqlangan"}
+                    ? t("savedCount", { n: exportResult.copied })
+                    : t("allSaved")}
                   <button className="ws-link" onClick={onOpenFolder}>
-                    Ko'rsatish
+                    {t("reveal")}
                   </button>
                 </span>
               )}
@@ -465,7 +587,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                   value={thumbSize}
                   onChange={(e) => onThumbSizeChange(Number(e.target.value))}
                   className="ws-slider w-24"
-                  title="Katakcha o'lchami"
+                  title={t("thumbSize")}
                 />
               )}
               <button
@@ -474,7 +596,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                 disabled={filteredItems.length === 0}
                 title="⌘A"
               >
-                Hammasini tanlash
+                {t("selectAll")}
               </button>
             </>
           )}
@@ -485,21 +607,21 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
       {!hasDevice ? (
         <EmptyState
           icon={Smartphone}
-          title="iPhone ulanmagan"
-          text="Galereyani ko'rish uchun telefonni kabel bilan ulang."
+          title={t("noDevice")}
+          text={t("noDeviceText")}
         />
       ) : isLoading && !catalog ? (
         <EmptyState
           icon={RefreshCw}
           spin
-          title="iPhone xotirasi o'qilmoqda…"
-          text="Bir necha soniya vaqt oladi."
+          title={t("reading")}
+          text={t("readingText")}
         />
       ) : filteredItems.length === 0 ? (
         <EmptyState
           icon={Search}
-          title="Hech narsa topilmadi"
-          text="Boshqa so'z yoki bo'limni tanlab ko'ring."
+          title={t("nothing")}
+          text={t("nothingText")}
         />
       ) : viewMode === "grid" ? (
         <div
@@ -517,6 +639,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
           >
             {visibleItems.map((item, index) => {
               const isSelected = selectedPaths.has(item.path);
+              const isSaved = savedPaths.has(item.path);
               const thumbUrl = thumbnails[`${item.album}_${item.name}`];
               return (
                 <div
@@ -528,6 +651,11 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                   className="group min-w-0"
                 >
                   <div className="relative aspect-square rounded-[7px] overflow-hidden bg-white/[0.045] flex items-center justify-center">
+                    <div
+                      className={`w-full h-full flex items-center justify-center transition-[filter,opacity] ${
+                        isSaved && !isSelected ? "grayscale opacity-45" : ""
+                      }`}
+                    >
                     {thumbUrl ? (
                       <img
                         src={thumbUrl}
@@ -540,6 +668,21 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                       <div className="w-full h-full bg-white/[0.03]" />
                     ) : (
                       <FileGlyph item={item} />
+                    )}
+                    </div>
+
+                    {isSaved && (
+                      <button
+                        title={t("savedReveal")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          revealSaved(item.path);
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[var(--ws-green)] text-white flex items-center justify-center shadow hover:scale-110 transition-transform"
+                      >
+                        <Check className="w-3 h-3" strokeWidth={3.5} />
+                      </button>
                     )}
 
                     {item.kind === "video" && (
@@ -570,8 +713,8 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                         e.stopPropagation();
                         setPreviewIndex(index);
                       }}
-                      title="Ko'rish (Space)"
-                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md bg-black/45 text-white/90 flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-black/70 transition-opacity"
+                      title={t("view")}
+                      className={`absolute top-1.5 ${isSaved ? "right-8" : "right-1.5"} w-6 h-6 rounded-md bg-black/45 text-white/90 flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-black/70 transition-opacity`}
                     >
                       <Expand className="w-3.5 h-3.5" />
                     </button>
@@ -583,6 +726,9 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                       {item.name}
                     </div>
                     <div className="text-[11px] text-[var(--ws-label-3)] truncate tabular-nums">
+                      {isSaved && (
+                        <span className="text-[var(--ws-green)]">{t("saved")} · </span>
+                      )}
                       {formatBytes(item.size_bytes)} ·{" "}
                       {formatShortDate(item.date)}
                     </div>
@@ -599,15 +745,16 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
             <thead className="sticky top-0 z-10 bg-[var(--ws-canvas)] text-[var(--ws-label-2)]">
               <tr className="border-b border-[var(--ws-separator)]">
                 <th className="w-9 py-1.5 pl-5" />
-                <th className="py-1.5 font-medium">Nomi</th>
-                <th className="py-1.5 font-medium w-24">Hajmi</th>
-                <th className="py-1.5 font-medium w-28">Albom</th>
-                <th className="py-1.5 font-medium w-44 pr-5">Sana</th>
+                <th className="py-1.5 font-medium">{t("colName")}</th>
+                <th className="py-1.5 font-medium w-24">{t("colSize")}</th>
+                <th className="py-1.5 font-medium w-28">{t("colAlbum")}</th>
+                <th className="py-1.5 font-medium w-44 pr-5">{t("colDate")}</th>
               </tr>
             </thead>
             <tbody>
               {visibleItems.map((item, index) => {
                 const isSelected = selectedPaths.has(item.path);
+                const isSaved = savedPaths.has(item.path);
                 return (
                   <tr
                     key={item.path}
@@ -628,7 +775,9 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                         )}
                       </span>
                     </td>
-                    <td className="text-[var(--ws-label)] truncate max-w-0">
+                    <td
+                      className={`truncate max-w-0 ${isSaved && !isSelected ? "text-[var(--ws-label-3)]" : "text-[var(--ws-label)]"}`}
+                    >
                       <span className="inline-flex items-center gap-2">
                         {item.kind === "video" ? (
                           <Play className="w-3.5 h-3.5 text-[var(--ws-label-2)]" />
@@ -638,6 +787,19 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
                           <FileText className="w-3.5 h-3.5 text-[var(--ws-label-3)]" />
                         )}
                         {item.name}
+                        {isSaved && (
+                          <button
+                            title={t("savedReveal")}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              revealSaved(item.path);
+                            }}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                            className="inline-flex"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ws-green)]" />
+                          </button>
+                        )}
                       </span>
                     </td>
                     <td className="tabular-nums text-[var(--ws-label-2)]">
@@ -671,6 +833,29 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
               setVisibleLimit((v) => Math.min(v + PAGE, filteredItems.length));
           }}
           onClose={() => setPreviewIndex(null)}
+        />
+      )}
+
+      {deleteOpen && (
+        <DeleteDialog
+          paths={Array.from(selectedPaths)}
+          sizes={Object.fromEntries(
+            (catalog?.items ?? [])
+              .filter((i) => selectedPaths.has(i.path))
+              .map((i) => [i.path, i.size_bytes]),
+          )}
+          savedPaths={savedPaths}
+          udid={udid}
+          destinationDir={destinationDir}
+          onClose={() => setDeleteOpen(false)}
+          onDone={(r: DeleteOutcome) => {
+            setDeleteOpen(false);
+            setSelectedPaths(new Set());
+            setDeleteMessage(r.message);
+            if (r.trashed.length) setSavedVersion((v) => v + 1);
+            // the phone changed: read the catalog again
+            if (r.phoneDeleted.length) onRefreshCatalog();
+          }}
         />
       )}
     </div>

@@ -15,18 +15,26 @@ export const formatBytes = (bytes: number | null | undefined): string => {
 export const mediaUrl = (udid: string, devicePath: string) =>
   `wsmedia://localhost/${udid}/${encodeURIComponent(devicePath)}`
 
-const MONTHS: Record<string, string> = {
-  Jan: 'yan', Feb: 'fev', Mar: 'mar', Apr: 'apr', May: 'may', Jun: 'iyn',
-  Jul: 'iyl', Aug: 'avg', Sep: 'sen', Oct: 'okt', Nov: 'noy', Dec: 'dek',
+import { getLang, Lang } from '../i18n'
+
+const MONTH_KEYS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTH_NAMES: Record<Lang, string[]> = {
+  uz: ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avg', 'sen', 'okt', 'noy', 'dek'],
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  ru: ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
 }
 
 /** afcclient `ls -l` dates look like "Nov 06 2026 09:54:01" or "06 Nov 2026 ..." */
 export const formatShortDate = (raw: string): string => {
   if (!raw) return ''
   const parts = raw.split(/\s+/)
-  const month = parts.find((p) => MONTHS[p])
+  const idx = parts.map((p) => MONTH_KEYS.indexOf(p)).find((i) => i >= 0)
   const day = parts.find((p) => /^\d{1,2}$/.test(p))
-  if (month && day) return `${parseInt(day, 10)}-${MONTHS[month]}`
+  if (idx !== undefined && day) {
+    const lang = getLang()
+    const name = MONTH_NAMES[lang][idx]
+    return lang === 'uz' ? `${parseInt(day, 10)}-${name}` : `${parseInt(day, 10)} ${name}`
+  }
   return parts.slice(0, 2).join(' ')
 }
 

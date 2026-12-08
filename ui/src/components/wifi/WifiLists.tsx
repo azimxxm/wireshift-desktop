@@ -15,6 +15,50 @@ import {
 } from "lucide-react";
 import { WifiIncoming, WifiOutgoing, WifiZip } from "../../types";
 import { formatBytes } from "../../utils/format";
+import { defineDict, useT } from "../../i18n";
+const dict = defineDict({
+  uz: {
+    cancelledMac: "Bekor qilindi", cancelledPhone: "Telefonda bekor",
+    dblClickOpen: "Ikki marta bosing — ochiladi", saved: "Saqlandi", open: "Ochish",
+    showInFinder: "Finder'da ko'rsatish", cancelFile: "Bu faylni bekor qilish",
+    incomingTitle: "Telefondan kelgan fayllar", savedCount: "{done} / {total} ta saqlandi",
+    openFolder: "Papkani ochish", clearTip: "Ro'yxatni tozalaydi — saqlangan fayllar Mac'da qoladi",
+    clear: "Tozalash", noFilesYet: "Hali fayl kelmadi — telefonda «Mac'ga yuborish»ni bosing.",
+    downloading: "{n}% yuklanmoqda", sentToPhone: "Telefonga yuklandi", removeFromList: "Ro'yxatdan olib tashlash",
+    zipSent: "Telefonga yuborildi", filesCount: "{n} ta fayl", outgoingTitle: "Telefonga yuborish ro'yxati",
+    release: "Qo'yib yuboring", dropHere: "Video va rasmlarni shu yerga torting",
+    dropHint: "Telefon sahifasidagi «Mac'dan olish» bo'limida darhol paydo bo'ladi",
+    addFiles: "Fayl qo'shish…", addFolder: "Papka qo'shish…", itemsTotal: "{n} ta · {size}",
+  },
+  en: {
+    cancelledMac: "Cancelled", cancelledPhone: "Cancelled on phone",
+    dblClickOpen: "Double-click to open", saved: "Saved", open: "Open",
+    showInFinder: "Show in Finder", cancelFile: "Cancel this file",
+    incomingTitle: "Files from the phone", savedCount: "{done} of {total} saved",
+    openFolder: "Open Folder", clearTip: "Clears the list — saved files stay on the Mac",
+    clear: "Clear", noFilesYet: "No files yet — tap \"Send to Mac\" on the phone.",
+    downloading: "{n}% downloading", sentToPhone: "Sent to phone", removeFromList: "Remove from list",
+    zipSent: "Sent to phone", filesCount: "{n} files", outgoingTitle: "Send to phone list",
+    release: "Release to add", dropHere: "Drag videos and photos here",
+    dropHint: "They appear instantly in \"Get from Mac\" on the phone page",
+    addFiles: "Add Files…", addFolder: "Add Folder…", itemsTotal: "{n} items · {size}",
+  },
+  ru: {
+    cancelledMac: "Отменено", cancelledPhone: "Отменено на телефоне",
+    dblClickOpen: "Дважды щёлкните, чтобы открыть", saved: "Сохранено", open: "Открыть",
+    showInFinder: "Показать в Finder", cancelFile: "Отменить этот файл",
+    incomingTitle: "Файлы с телефона", savedCount: "Сохранено {done} из {total}",
+    openFolder: "Открыть папку", clearTip: "Очищает список — сохранённые файлы остаются на Mac",
+    clear: "Очистить", noFilesYet: "Файлов пока нет — нажмите «Отправить на Mac» на телефоне.",
+    downloading: "{n}% загружается", sentToPhone: "Отправлено на телефон", removeFromList: "Убрать из списка",
+    zipSent: "Отправлено на телефон", filesCount: "Файлов: {n}", outgoingTitle: "Список для отправки на телефон",
+    release: "Отпустите, чтобы добавить", dropHere: "Перетащите сюда видео и фото",
+    dropHint: "Сразу появятся в разделе «Получить с Mac» на странице телефона",
+    addFiles: "Добавить файлы…", addFolder: "Добавить папку…", itemsTotal: "{n} шт. · {size}",
+  },
+});
+type Key = keyof typeof dict.uz;
+
 
 const VIDEO_EXT = ["mov", "mp4", "m4v", "hevc", "avi", "mkv"];
 const PHOTO_EXT = ["jpg", "jpeg", "heic", "heif", "png", "gif", "webp", "tif", "tiff", "dng"];
@@ -57,14 +101,16 @@ const Progress: React.FC<{ percent: number; done: boolean }> = ({ percent, done 
   </div>
 );
 
-const CancelledLabel: React.FC<{ by: "phone" | "mac" }> = ({ by }) => (
-  <span className="text-[var(--ws-label-3)]">{by === "mac" ? "Bekor qilindi" : "Telefonda bekor"}</span>
-);
+const CancelledLabel: React.FC<{ by: "phone" | "mac" }> = ({ by }) => {
+  const t = useT(dict);
+  return <span className="text-[var(--ws-label-3)]">{by === "mac" ? t("cancelledMac") : t("cancelledPhone")}</span>;
+};
 
 const openReceived = (id: string, reveal: boolean) =>
   invoke("wifi_open_received", { id, reveal }).catch((e) => alert(String(e)));
 
 const IncomingRow: React.FC<{ item: WifiIncoming; onCancel: () => void }> = ({ item, onCancel }) => {
+  const t = useT(dict);
   const done = !!item.saved_as;
   const cancelled = item.cancelled_by;
   const percent = item.size ? Math.floor((item.received / item.size) * 100) : 100;
@@ -72,7 +118,7 @@ const IncomingRow: React.FC<{ item: WifiIncoming; onCancel: () => void }> = ({ i
     <div
       className={`ws-row ws-wifi-fade group ${cancelled ? "opacity-60" : ""} ${done ? "cursor-pointer hover:bg-white/[0.03]" : ""}`}
       onDoubleClick={done ? () => openReceived(item.id, false) : undefined}
-      title={done ? "Ikki marta bosing — ochiladi" : undefined}
+      title={done ? t("dblClickOpen") : undefined}
     >
       <Thumb previewKey={done ? `in-${item.id}` : null} name={item.name} />
       <div className="flex-1 min-w-0">
@@ -88,17 +134,17 @@ const IncomingRow: React.FC<{ item: WifiIncoming; onCancel: () => void }> = ({ i
         {done ? (
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-flex items-center gap-1 text-[var(--ws-green)] group-hover:hidden">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Saqlandi
+              <CheckCircle2 className="w-3.5 h-3.5" /> {t("saved")}
             </span>
             <button
               className="ws-btn !h-6 !px-2 !text-[11px] hidden group-hover:inline-flex"
               onClick={() => openReceived(item.id, false)}
             >
-              Ochish
+              {t("open")}
             </button>
             <button
               className="ws-icon-btn !w-6 !h-6 hidden group-hover:inline-flex"
-              title="Finder'da ko'rsatish"
+              title={t("showInFinder")}
               onClick={() => openReceived(item.id, true)}
             >
               <FolderSearch className="w-3.5 h-3.5" />
@@ -109,7 +155,7 @@ const IncomingRow: React.FC<{ item: WifiIncoming; onCancel: () => void }> = ({ i
         ) : (
           <span className="inline-flex items-center gap-2 text-white">
             {percent}%
-            <button className="ws-icon-btn !w-5 !h-5" title="Bu faylni bekor qilish" onClick={onCancel}>
+            <button className="ws-icon-btn !w-5 !h-5" title={t("cancelFile")} onClick={onCancel}>
               <X className="w-3 h-3" />
             </button>
           </span>
@@ -127,27 +173,28 @@ export const IncomingList: React.FC<{
   onOpenFolder: () => void;
   onClear: () => void;
 }> = ({ items, running, onCancel, onOpenFolder, onClear }) => {
+  const t = useT(dict);
   if (!running && items.length === 0) return null;
   const saved = items.filter((i) => i.saved_as).length;
   return (
     <section>
       <div className="ws-section-title flex justify-between">
-        <span>Telefondan kelgan fayllar</span>
+        <span>{t("incomingTitle")}</span>
         {items.length > 0 && (
           <span className="flex items-center gap-3">
             <span className="tabular-nums">
-              {saved} / {items.length} ta saqlandi
+              {t("savedCount", { done: saved, total: items.length })}
             </span>
             <button className="ws-btn !h-6 !px-2 !text-[11px] inline-flex items-center gap-1" onClick={onOpenFolder}>
-              <FolderOpen className="w-3.5 h-3.5" /> Papkani ochish
+              <FolderOpen className="w-3.5 h-3.5" /> {t("openFolder")}
             </button>
             {items.some((i) => i.saved_as || i.cancelled_by) && (
               <button
                 className="ws-link text-[11px]"
-                title="Ro'yxatni tozalaydi — saqlangan fayllar Mac'da qoladi"
+                title={t("clearTip")}
                 onClick={onClear}
               >
-                Tozalash
+                {t("clear")}
               </button>
             )}
           </span>
@@ -156,7 +203,7 @@ export const IncomingList: React.FC<{
       <div className="ws-group">
         {items.length === 0 ? (
           <p className="px-4 py-5 text-center text-[12px] text-[var(--ws-label-2)]">
-            Hali fayl kelmadi — telefonda «Mac'ga yuborish»ni bosing.
+            {t("noFilesYet")}
           </p>
         ) : (
           <div className="max-h-[320px] overflow-y-auto">
@@ -171,15 +218,16 @@ export const IncomingList: React.FC<{
 };
 
 const OutgoingRow: React.FC<{ item: WifiOutgoing; onRemove: () => void }> = ({ item, onRemove }) => {
+  const t = useT(dict);
   const sent = item.sent_bytes;
   // a download that stopped before the end (browser X, lost Wi-Fi) must not look stuck
   const status =
     item.active > 0
-      ? `${Math.min(99, Math.floor(((sent % (item.size || 1)) / (item.size || 1)) * 100))}% yuklanmoqda`
+      ? t("downloading", { n: Math.min(99, Math.floor(((sent % (item.size || 1)) / (item.size || 1)) * 100)) })
       : sent >= item.size && item.size > 0
-        ? "Telefonga yuklandi"
+        ? t("sentToPhone")
         : sent > 0
-          ? "Bekor qilindi"
+          ? t("cancelledMac")
           : formatBytes(item.size);
   return (
     <div className="ws-row">
@@ -192,20 +240,20 @@ const OutgoingRow: React.FC<{ item: WifiOutgoing; onRemove: () => void }> = ({ i
       >
         {status}
       </span>
-      <button className="ws-icon-btn !w-5 !h-5 shrink-0" title="Ro'yxatdan olib tashlash" onClick={onRemove}>
+      <button className="ws-icon-btn !w-5 !h-5 shrink-0" title={t("removeFromList")} onClick={onRemove}>
         <X className="w-3 h-3" />
       </button>
     </div>
   );
 };
 
-const ZIP_TEXT: Record<WifiZip["state"], string> = {
-  running: "",
-  done: "Telefonga yuborildi",
-  cancelled: "Bekor qilindi",
+const ZIP_TEXT: Record<Exclude<WifiZip["state"], "running">, Key> = {
+  done: "zipSent",
+  cancelled: "cancelledMac",
 };
 
 const ZipRow: React.FC<{ zip: WifiZip }> = ({ zip }) => {
+  const t = useT(dict);
   const percent = zip.total ? Math.min(99, Math.floor((zip.sent / zip.total) * 100)) : 0;
   return (
     <div className={`ws-row ${zip.state === "cancelled" ? "opacity-60" : ""}`}>
@@ -215,13 +263,13 @@ const ZipRow: React.FC<{ zip: WifiZip }> = ({ zip }) => {
       <div className="flex-1 min-w-0">
         <div className="text-[13px] truncate">{zip.name}</div>
         <div className="text-[11px] text-[var(--ws-label-2)] tabular-nums">
-          {zip.files} ta fayl · {formatBytes(zip.total)}
+          {t("filesCount", { n: zip.files })} · {formatBytes(zip.total)}
         </div>
       </div>
       <span
         className={`text-[12px] tabular-nums shrink-0 ${zip.state === "done" ? "text-[var(--ws-green)]" : zip.state === "cancelled" ? "text-[var(--ws-label-3)]" : "text-white"}`}
       >
-        {zip.state === "running" ? `${percent}% yuklanmoqda` : ZIP_TEXT[zip.state]}
+        {zip.state === "running" ? t("downloading", { n: percent }) : t(ZIP_TEXT[zip.state])}
       </span>
     </div>
   );
@@ -247,19 +295,20 @@ export const OutgoingList: React.FC<OutgoingProps> = ({
   onRemove,
   onClear,
 }) => {
+  const t = useT(dict);
   const total = items.reduce((a, i) => a + i.size, 0);
   return (
     <section>
-      <div className="ws-section-title">Telefonga yuborish ro'yxati</div>
+      <div className="ws-section-title">{t("outgoingTitle")}</div>
       <div className={`ws-group ws-wifi-drop ${isDragOver ? "is-over" : ""}`}>
         {items.length === 0 ? (
           <div className="px-4 py-8 flex flex-col items-center text-center">
             <Send className="ws-wifi-drop-icon w-7 h-7 text-[var(--ws-label-3)] mb-2" strokeWidth={1.4} />
             <p className="text-[13px] font-medium text-white">
-              {isDragOver ? "Qo'yib yuboring" : "Video va rasmlarni shu yerga torting"}
+              {isDragOver ? t("release") : t("dropHere")}
             </p>
             <p className="text-[12px] text-[var(--ws-label-2)] mt-0.5">
-              Telefon sahifasidagi «Mac'dan olish» bo'limida darhol paydo bo'ladi
+              {t("dropHint")}
             </p>
           </div>
         ) : (
@@ -275,19 +324,19 @@ export const OutgoingList: React.FC<OutgoingProps> = ({
         <div className="ws-row">
           <div className="flex items-center gap-1.5">
             <button className="ws-btn inline-flex items-center gap-1.5" onClick={onPickFiles}>
-              <FilePlus2 className="w-3.5 h-3.5" /> Fayl qo'shish…
+              <FilePlus2 className="w-3.5 h-3.5" /> {t("addFiles")}
             </button>
             <button className="ws-btn inline-flex items-center gap-1.5" onClick={onPickFolder}>
-              <FolderPlus className="w-3.5 h-3.5" /> Papka qo'shish…
+              <FolderPlus className="w-3.5 h-3.5" /> {t("addFolder")}
             </button>
           </div>
           {items.length > 0 && (
             <div className="flex items-center gap-2 shrink-0">
               <span className="text-[12px] text-[var(--ws-label-2)] tabular-nums">
-                {items.length} ta · {formatBytes(total)}
+                {t("itemsTotal", { n: items.length, size: formatBytes(total) })}
               </span>
               <button className="ws-link text-[12px]" onClick={onClear}>
-                Tozalash
+                {t("clear")}
               </button>
             </div>
           )}

@@ -24,6 +24,80 @@ import { PageHeader } from "../PageHeader";
 import { MacIcon } from "./MacIcon";
 import { ReceiveCard, SendCard } from "./TransferCard";
 import { isRecvLive, isSendLive, MacSpeeds } from "./useMacLink";
+import { defineDict, useT } from "../../i18n";
+const dict = defineDict({
+  uz: {
+    cable: "Kabel", searching: "Boshqa Mac qidirilmoqda…", visible: "{name} tarmoqda ko'rinib turibdi.",
+    searchHint: "Ikkinchi Mac'da ham WireShift ochilib, «Boshlash» bosilgan bo'lishi kerak. Ikkalasi bitta Wi-Fi tarmog'ida bo'lsin.",
+    rule1: "Ikkala Mac bitta Wi-Fi tarmog'ida (bitta routerda) bo'lsin",
+    rule2: "Router 2.4 va 5 GHz tarmoq bersa — ikkala Mac'ni ham 5 GHz (…5G) tarmoqqa ulang: 5–10 marta tez",
+    rule3: "Ikkala Mac'da WireShift ochiq va «Boshlash» bosilgan bo'lsin",
+    rule4: "Birinchi marta «Local Network» ruxsati so'raladi — «Allow» bosing",
+    rule5: "Yuborish vaqtida Mac uxlamaydi, lekin noutbuk qopqog'ini yopmang va quvvatga ulang",
+    rule6: "Mehmon / jamoat Wi-Fi'larida qurilmalar bir-birini ko'rmasligi mumkin",
+    introTitle: "Ikki Mac o'rtasida katta fayllar",
+    introDesc: "Wi-Fi orqali istalgan hajmdagi fayl va papkalarni yuboring. File Sharing, parol yoki sozlama kerak emas. Aloqa uzilsa — to'xtagan joyidan davom etadi.",
+    start: "Boshlash",
+    dropTitle: "Fayl yoki papkalarni shu yerga tashlang", willSendTo: "{name}'ga yuboriladi · hajm cheklanmagan",
+    files: "Fayllar…", folder: "Papka…", filesCount: "{n} ta fayl", removeFromList: "Ro'yxatdan olib tashlash",
+    addMore: "Yana fayl qo'shish", add: "Qo'shish", clear: "Tozalash", sendTo: "{name}'ga yuborish",
+    pickDirTitle: "Yuboriladigan papkalar", pickFilesTitle: "Yuboriladigan fayllar", recvDirTitle: "Qabul qilingan fayllar papkasi",
+    thisMac: "Bu Mac", subtitle: "Wi-Fi orqali · sozlamasiz",
+    whichMac: "Qaysi Mac'ga yuboramiz?", nearby: "{n} ta Mac yaqinda",
+    onlineNote: "Yoqilgan — boshqa Mac'lar sizni ko'radi va yubora oladi", offlineNote: "O'chiq — boshqa Mac'lar sizni ko'rmaydi",
+    finishFirst: "Avval yuborishni tugating", hide: "Tarmoqdan yashirinish", stop: "To'xtatish",
+    receivedFiles: "Qabul qilingan fayllar", openInFinder: "Finder'da ochish", change: "O'zgartirish…",
+    trustedMacs: "Ishonchli Mac'lar", trustedNote: "{names} — so'ramasdan qabul qilinadi", forget: "Unutish",
+  },
+  en: {
+    cable: "Cable", searching: "Looking for another Mac…", visible: "{name} is visible on the network.",
+    searchHint: "WireShift must be open on the other Mac with \"Start\" clicked. Both must be on the same Wi-Fi network.",
+    rule1: "Both Macs must be on the same Wi-Fi network (the same router)",
+    rule2: "If the router offers 2.4 and 5 GHz networks, connect both Macs to the 5 GHz (…5G) one: 5–10 times faster",
+    rule3: "WireShift must be open on both Macs with \"Start\" clicked",
+    rule4: "The first time, macOS asks for \"Local Network\" access — click \"Allow\"",
+    rule5: "The Mac stays awake while sending, but don't close the laptop lid and keep it plugged in",
+    rule6: "On guest or public Wi-Fi, devices may not see each other",
+    introTitle: "Large files between two Macs",
+    introDesc: "Send files and folders of any size over Wi-Fi. No File Sharing, password or setup needed. If the connection drops, it continues where it stopped.",
+    start: "Start",
+    dropTitle: "Drop files or folders here", willSendTo: "Will be sent to {name} · no size limit",
+    files: "Files…", folder: "Folder…", filesCount: "{n} files", removeFromList: "Remove from list",
+    addMore: "Add more files", add: "Add", clear: "Clear", sendTo: "Send to {name}",
+    pickDirTitle: "Folders to send", pickFilesTitle: "Files to send", recvDirTitle: "Folder for received files",
+    thisMac: "This Mac", subtitle: "Over Wi-Fi · no setup",
+    whichMac: "Which Mac to send to?", nearby: "{n} Mac nearby",
+    onlineNote: "On — other Macs can see you and send files", offlineNote: "Off — other Macs can't see you",
+    finishFirst: "Finish sending first", hide: "Hide from the network", stop: "Stop",
+    receivedFiles: "Received files", openInFinder: "Open in Finder", change: "Change…",
+    trustedMacs: "Trusted Macs", trustedNote: "{names} — accepted without asking", forget: "Forget",
+  },
+  ru: {
+    cable: "Кабель", searching: "Поиск другого Mac…", visible: "{name} виден в сети.",
+    searchHint: "На втором Mac должен быть открыт WireShift с нажатой кнопкой «Начать». Оба должны быть в одной сети Wi-Fi.",
+    rule1: "Оба Mac должны быть в одной сети Wi-Fi (на одном роутере)",
+    rule2: "Если роутер раздаёт сети 2,4 и 5 ГГц — подключите оба Mac к сети 5 ГГц (…5G): в 5–10 раз быстрее",
+    rule3: "На обоих Mac должен быть открыт WireShift с нажатой кнопкой «Начать»",
+    rule4: "В первый раз появится запрос «Локальная сеть» — нажмите «Allow»",
+    rule5: "Во время отправки Mac не засыпает, но не закрывайте крышку ноутбука и подключите питание",
+    rule6: "В гостевых и общественных сетях Wi-Fi устройства могут не видеть друг друга",
+    introTitle: "Большие файлы между двумя Mac",
+    introDesc: "Отправляйте файлы и папки любого размера по Wi-Fi. Не нужны ни File Sharing, ни пароль, ни настройка. Если связь прервётся, передача продолжится с того же места.",
+    start: "Начать",
+    dropTitle: "Перетащите сюда файлы или папки", willSendTo: "Будет отправлено на {name} · размер не ограничен",
+    files: "Файлы…", folder: "Папка…", filesCount: "Файлов: {n}", removeFromList: "Убрать из списка",
+    addMore: "Добавить ещё файлы", add: "Добавить", clear: "Очистить", sendTo: "Отправить на {name}",
+    pickDirTitle: "Папки для отправки", pickFilesTitle: "Файлы для отправки", recvDirTitle: "Папка для полученных файлов",
+    thisMac: "Этот Mac", subtitle: "По Wi-Fi · без настройки",
+    whichMac: "На какой Mac отправить?", nearby: "Mac поблизости: {n}",
+    onlineNote: "Включено — другие Mac видят вас и могут отправлять файлы", offlineNote: "Выключено — другие Mac вас не видят",
+    finishFirst: "Сначала завершите отправку", hide: "Скрыться из сети", stop: "Остановить",
+    receivedFiles: "Полученные файлы", openInFinder: "Открыть в Finder", change: "Изменить…",
+    trustedMacs: "Доверенные Mac", trustedNote: "{names} — принимаются без запроса", forget: "Забыть",
+  },
+});
+type Key = keyof typeof dict.uz;
+
 import "./maclink.css";
 
 interface Props {
@@ -46,7 +120,9 @@ const PeerTile: React.FC<{
   peer: MacPeer;
   selected: boolean;
   onSelect: () => void;
-}> = ({ peer, selected, onSelect }) => (
+}> = ({ peer, selected, onSelect }) => {
+  const t = useT(dict);
+  return (
   <button
     className={`ws-mac-peer ${selected ? "is-selected" : ""}`}
     onClick={onSelect}
@@ -62,18 +138,21 @@ const PeerTile: React.FC<{
         <Wifi className="w-3 h-3" />
       )}
       {peer.cable
-        ? "Kabel"
+        ? t("cable")
         : peer.net?.kind === "ethernet"
           ? "Ethernet"
           : (peer.net?.band ?? peer.model)}
     </span>
   </button>
-);
+  );
+};
 
 const Searching: React.FC<{ myName: string; myModel: string }> = ({
   myName,
   myModel,
-}) => (
+}) => {
+  const t = useT(dict);
+  return (
   <div className="flex flex-col items-center text-center gap-4 py-4">
     <div className="ws-mac-radar">
       <span />
@@ -82,28 +161,21 @@ const Searching: React.FC<{ myName: string; myModel: string }> = ({
       <MacIcon model={myModel} size={52} />
     </div>
     <div className="space-y-1.5">
-      <h2 className="ws-mac-title">Boshqa Mac qidirilmoqda…</h2>
+      <h2 className="ws-mac-title">{t("searching")}</h2>
       <p className="text-[13px] text-[var(--ws-label-2)]">
-        {myName} tarmoqda ko'rinib turibdi.
+        {t("visible", { name: myName })}
       </p>
     </div>
     <p className="text-[12px] text-[var(--ws-label-3)] max-w-[420px]">
-      Ikkinchi Mac'da ham WireShift ochilib, «Boshlash» bosilgan bo'lishi kerak.
-      Ikkalasi bitta Wi-Fi tarmog'ida bo'lsin.
+      {t("searchHint")}
     </p>
   </div>
-);
+  );
+};
 
 // ---------- before "Boshlash" ----------
 
-const RULES = [
-  "Ikkala Mac bitta Wi-Fi tarmog'ida (bitta routerda) bo'lsin",
-  "Router 2.4 va 5 GHz tarmoq bersa — ikkala Mac'ni ham 5 GHz (…5G) tarmoqqa ulang: 5–10 marta tez",
-  "Ikkala Mac'da WireShift ochiq va «Boshlash» bosilgan bo'lsin",
-  "Birinchi marta «Local Network» ruxsati so'raladi — «Allow» bosing",
-  "Yuborish vaqtida Mac uxlamaydi, lekin noutbuk qopqog'ini yopmang va quvvatga ulang",
-  "Mehmon / jamoat Wi-Fi'larida qurilmalar bir-birini ko'rmasligi mumkin",
-];
+const RULES: Key[] = ["rule1", "rule2", "rule3", "rule4", "rule5", "rule6"];
 
 const IdleIntro: React.FC<{
   myModel: string;
@@ -111,7 +183,9 @@ const IdleIntro: React.FC<{
   error: string | null;
   canStart: boolean;
   onStart: () => void;
-}> = ({ myModel, starting, error, canStart, onStart }) => (
+}> = ({ myModel, starting, error, canStart, onStart }) => {
+  const t = useT(dict);
+  return (
   <section className="ws-mac-stage flex flex-col items-center text-center gap-5">
     <div className="ws-mac-pair" aria-hidden>
       <MacIcon model={myModel} size={56} />
@@ -119,15 +193,14 @@ const IdleIntro: React.FC<{
       <MacIcon model={myModel.toLowerCase().includes("macbook") ? "Mac mini" : "MacBook Pro"} size={56} />
     </div>
     <div className="space-y-2 max-w-[480px]">
-      <h2 className="ws-mac-title">Ikki Mac o'rtasida katta fayllar</h2>
+      <h2 className="ws-mac-title">{t("introTitle")}</h2>
       <p className="text-[13px] leading-relaxed text-[var(--ws-label-2)]">
-        Wi-Fi orqali istalgan hajmdagi fayl va papkalarni yuboring. File Sharing, parol yoki sozlama kerak emas.
-        Aloqa uzilsa — to'xtagan joyidan davom etadi.
+        {t("introDesc")}
       </p>
     </div>
     <ol className="ws-mac-steps max-w-[520px]">
       {RULES.map((r) => (
-        <li key={r}>{r}</li>
+        <li key={r}>{t(r)}</li>
       ))}
     </ol>
     <button
@@ -137,11 +210,12 @@ const IdleIntro: React.FC<{
       autoFocus
     >
       {starting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-      Boshlash
+      {t("start")}
     </button>
     {error && <p className="text-[12px] text-[var(--ws-orange)] max-w-[480px]">{error}</p>}
   </section>
-);
+  );
+};
 
 // ---------- what to send ----------
 
@@ -170,6 +244,7 @@ const Compose: React.FC<ComposeProps> = ({
   onClear,
   onSend,
 }) => {
+  const t = useT(dict);
   const total = items.reduce((a, i) => a + i.size, 0);
   const files = items.reduce((a, i) => a + i.files, 0);
 
@@ -184,23 +259,23 @@ const Compose: React.FC<ComposeProps> = ({
           )}
         </div>
         <h3 className="text-[15px] font-semibold text-white">
-          Fayl yoki papkalarni shu yerga tashlang
+          {t("dropTitle")}
         </h3>
         <p className="text-[12px] text-[var(--ws-label-2)]">
-          {peer.name}'ga yuboriladi · hajm cheklanmagan
+          {t("willSendTo", { name: peer.name })}
         </p>
         <div className="flex gap-2 mt-1">
           <button
             className="ws-btn inline-flex items-center gap-1.5"
             onClick={() => onPick(false)}
           >
-            <File className="w-3.5 h-3.5" /> Fayllar…
+            <File className="w-3.5 h-3.5" /> {t("files")}
           </button>
           <button
             className="ws-btn inline-flex items-center gap-1.5"
             onClick={() => onPick(true)}
           >
-            <Folder className="w-3.5 h-3.5" /> Papka…
+            <Folder className="w-3.5 h-3.5" /> {t("folder")}
           </button>
         </div>
         {error && (
@@ -232,7 +307,7 @@ const Compose: React.FC<ComposeProps> = ({
                   {i.name}
                 </div>
                 <div className="text-[11px] text-[var(--ws-label-3)] tabular-nums">
-                  {i.is_dir ? `${i.files.toLocaleString("ru-RU")} ta fayl · ` : ""}
+                  {i.is_dir ? `${t("filesCount", { n: i.files.toLocaleString("ru-RU") })} · ` : ""}
                   {formatBytes(i.size)}
                 </div>
               </div>
@@ -240,7 +315,7 @@ const Compose: React.FC<ComposeProps> = ({
             <button
               className="ws-icon-btn shrink-0 opacity-60 group-hover:opacity-100"
               onClick={() => onRemove(i.path)}
-              title="Ro'yxatdan olib tashlash"
+              title={t("removeFromList")}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -252,17 +327,17 @@ const Compose: React.FC<ComposeProps> = ({
           <button
             className="ws-btn inline-flex items-center gap-1.5"
             onClick={() => onPick(false)}
-            title="Yana fayl qo'shish"
+            title={t("addMore")}
           >
-            <Plus className="w-3.5 h-3.5" /> Qo'shish
+            <Plus className="w-3.5 h-3.5" /> {t("add")}
           </button>
           <button className="ws-link text-[12px] px-2" onClick={onClear}>
-            Tozalash
+            {t("clear")}
           </button>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-[12px] text-[var(--ws-label-2)] tabular-nums">
-            {files.toLocaleString("ru-RU")} ta fayl ·{" "}
+            {t("filesCount", { n: files.toLocaleString("ru-RU") })} ·{" "}
             <b className="text-white font-semibold">{formatBytes(total)}</b>
           </span>
           <button
@@ -272,7 +347,7 @@ const Compose: React.FC<ComposeProps> = ({
             autoFocus
           >
             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-            {peer.name}'ga yuborish
+            {t("sendTo", { name: peer.name })}
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -287,6 +362,7 @@ const Compose: React.FC<ComposeProps> = ({
 // ---------- page ----------
 
 export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
+  const t = useT(dict);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [items, setItems] = useState<MacPicked[]>([]);
   const [inspecting, setInspecting] = useState(false);
@@ -359,7 +435,7 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
       const picked = await openDialog({
         multiple: true,
         directory,
-        title: directory ? "Yuboriladigan papkalar" : "Yuboriladigan fayllar",
+        title: directory ? t("pickDirTitle") : t("pickFilesTitle"),
       });
       if (picked) addPaths(Array.isArray(picked) ? picked : [picked]);
     } catch (e) {
@@ -400,7 +476,7 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
         directory: true,
         multiple: false,
         defaultPath: me?.receive_dir,
-        title: "Qabul qilingan fayllar papkasi",
+        title: t("recvDirTitle"),
       });
       if (typeof dir === "string")
         await call("maclink_set_receive_dir", { dir });
@@ -410,12 +486,12 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
     }
   };
 
-  const myName = me?.name ?? "Bu Mac";
+  const myName = me?.name ?? t("thisMac");
   const myModel = me?.model ?? "Mac";
 
   return (
     <>
-      <PageHeader title="Mac ↔ Mac" subtitle="Wi-Fi orqali · sozlamasiz" />
+      <PageHeader title="Mac ↔ Mac" subtitle={t("subtitle")} />
 
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-[760px] mx-auto px-6 py-6 space-y-5">
@@ -462,8 +538,8 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
                 ) : (
                   <>
                     <div className="flex items-baseline justify-between mb-4">
-                      <h2 className="ws-mac-title">Qaysi Mac'ga yuboramiz?</h2>
-                      <span className="text-[12px] text-[var(--ws-label-3)]">{peers.length} ta Mac yaqinda</span>
+                      <h2 className="ws-mac-title">{t("whichMac")}</h2>
+                      <span className="text-[12px] text-[var(--ws-label-3)]">{t("nearby", { n: peers.length })}</span>
                     </div>
                     <div className="flex flex-wrap gap-3">
                       {peers.map((p) => (
@@ -505,8 +581,8 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
                       className={`ws-mac-dot ${me?.online ? "is-green" : "is-orange"}`}
                     />
                     {me?.online
-                      ? "Yoqilgan — boshqa Mac'lar sizni ko'radi va yubora oladi"
-                      : "O'chiq — boshqa Mac'lar sizni ko'rmaydi"}
+                      ? t("onlineNote")
+                      : t("offlineNote")}
                   </div>
                 </div>
               </div>
@@ -515,9 +591,9 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
                   className="ws-btn shrink-0 inline-flex items-center gap-1.5"
                   onClick={() => toggleService(false)}
                   disabled={toggling || isSendLive(status) || isRecvLive(status)}
-                  title={isSendLive(status) || isRecvLive(status) ? "Avval yuborishni tugating" : "Tarmoqdan yashirinish"}
+                  title={isSendLive(status) || isRecvLive(status) ? t("finishFirst") : t("hide")}
                 >
-                  <Square className="w-3 h-3" /> To'xtatish
+                  <Square className="w-3 h-3" /> {t("stop")}
                 </button>
               ) : null}
             </div>
@@ -528,7 +604,7 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
             <div className="ws-row">
               <div className="min-w-0">
                 <div className="text-[13px] text-[var(--ws-label)]">
-                  Qabul qilingan fayllar
+                  {t("receivedFiles")}
                 </div>
                 <div
                   className="text-[11px] text-[var(--ws-label-3)] truncate"
@@ -540,7 +616,7 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   className="ws-icon-btn"
-                  title="Finder'da ochish"
+                  title={t("openInFinder")}
                   onClick={() =>
                     me &&
                     call("open_folder_in_finder", {
@@ -551,7 +627,7 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
                   <FolderOpen className="w-3.5 h-3.5" />
                 </button>
                 <button className="ws-btn" onClick={pickReceiveDir}>
-                  O'zgartirish…
+                  {t("change")}
                 </button>
               </div>
             </div>
@@ -559,10 +635,10 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
               <div className="ws-row">
                 <div className="min-w-0">
                   <div className="text-[13px] text-[var(--ws-label)]">
-                    Ishonchli Mac'lar
+                    {t("trustedMacs")}
                   </div>
                   <div className="text-[11px] text-[var(--ws-label-3)] truncate">
-                    {status?.trusted.join(", ")} — so'ramasdan qabul qilinadi
+                    {t("trustedNote", { names: status?.trusted.join(", ") ?? "" })}
                   </div>
                 </div>
                 <button
@@ -573,7 +649,7 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
                       .catch(() => {})
                   }
                 >
-                  Unutish
+                  {t("forget")}
                 </button>
               </div>
             )}

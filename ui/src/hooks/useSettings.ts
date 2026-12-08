@@ -10,6 +10,12 @@ export interface AppSettings {
   thumbSize: number
   /** Last app picked as the Mac -> iPhone target (bundle id) */
   importApp: string
+  /** Parallel afcclient sessions for export, 1-4 (more lanes = faster on USB 3) */
+  parallelTransfers: number
+  /** Clean Up: Vision distance under which photos count as the same moment (0.05-1.0) */
+  similarThreshold: number
+  /** Logo id from appIcons.ts shown in the Dock and About */
+  appIcon: string
 }
 
 const KEY = 'wireshift.settings.v1'
@@ -21,6 +27,9 @@ const DEFAULTS: AppSettings = {
   skipExisting: true,
   thumbSize: 168,
   importApp: '',
+  parallelTransfers: 2,
+  similarThreshold: 0.15,
+  appIcon: 'default',
 }
 
 const load = (): AppSettings => {

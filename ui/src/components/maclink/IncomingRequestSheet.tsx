@@ -4,6 +4,31 @@ import { Check, Folder, Loader2 } from "lucide-react";
 import { MacRequest } from "../../types";
 import { formatBytes } from "../../utils/format";
 import { MacIcon } from "./MacIcon";
+import { defineDict, useT } from "../../i18n";
+const dict = defineDict({
+  uz: {
+    wantsToSend: "{name} sizga fayl yubormoqchi", filesCount: "{n} ta fayl", andMore: "va boshqalar…",
+    confirmCode: "Tasdiqlash kodi", sameCode: "{name}'da ham shu kod chiqqan", codeLabel: "Kod {code}",
+    resumeNote: "Avvalgi urinishdan {size} allaqachon bor — qolgani yuboriladi.",
+    trust: "{name}'ga ishonaman — keyingi safar so'ramasin", savedTo: "Saqlanadi: {dir}",
+    decline: "Rad etish", accept: "Qabul qilish",
+  },
+  en: {
+    wantsToSend: "{name} wants to send you files", filesCount: "{n} files", andMore: "and more…",
+    confirmCode: "Verification code", sameCode: "{name} shows the same code", codeLabel: "Code {code}",
+    resumeNote: "{size} from the previous attempt is already here — only the rest will be sent.",
+    trust: "I trust {name} — don't ask next time", savedTo: "Saved to: {dir}",
+    decline: "Decline", accept: "Accept",
+  },
+  ru: {
+    wantsToSend: "{name} хочет отправить вам файлы", filesCount: "Файлов: {n}", andMore: "и другие…",
+    confirmCode: "Код подтверждения", sameCode: "На {name} показан тот же код", codeLabel: "Код {code}",
+    resumeNote: "{size} с прошлой попытки уже есть — отправится только остаток.",
+    trust: "Доверяю {name} — больше не спрашивать", savedTo: "Сохраняется в: {dir}",
+    decline: "Отклонить", accept: "Принять",
+  },
+});
+
 import "./maclink.css";
 
 interface Props {
@@ -20,6 +45,7 @@ export const IncomingRequestSheet: React.FC<Props> = ({
   receiveDir,
   onAnswered,
 }) => {
+  const t = useT(dict);
   const [trust, setTrust] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -77,11 +103,10 @@ export const IncomingRequestSheet: React.FC<Props> = ({
             id="ws-mac-req-title"
             className="mt-3 text-[16px] font-semibold text-white leading-snug"
           >
-            {request.from_name} sizga fayl yubormoqchi
+            {t("wantsToSend", { name: request.from_name })}
           </h2>
           <p className="mt-1 text-[13px] text-[var(--ws-label-2)] tabular-nums">
-            {formatBytes(request.total)} · {request.files.toLocaleString("ru-RU")}{" "}
-            ta fayl
+            {formatBytes(request.total)} · {t("filesCount", { n: request.files.toLocaleString("ru-RU") })}
           </p>
         </div>
 
@@ -97,21 +122,21 @@ export const IncomingRequestSheet: React.FC<Props> = ({
           ))}
           {more && request.roots.length >= 5 && (
             <li className="px-3 h-7 flex items-center text-[11px] text-[var(--ws-label-3)]">
-              va boshqalar…
+              {t("andMore")}
             </li>
           )}
         </ul>
 
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-black/25 border border-[var(--ws-separator)] px-4 py-3">
           <div className="text-[12px] leading-snug text-[var(--ws-label-2)]">
-            Tasdiqlash kodi
+            {t("confirmCode")}
             <div className="text-[11px] text-[var(--ws-label-3)]">
-              {request.from_name}'da ham shu kod chiqqan
+              {t("sameCode", { name: request.from_name })}
             </div>
           </div>
           <div
             className="ws-mac-code"
-            aria-label={`Kod ${request.code.split("").join(" ")}`}
+            aria-label={t("codeLabel", { code: request.code.split("").join(" ") })}
           >
             {request.code}
           </div>
@@ -119,8 +144,7 @@ export const IncomingRequestSheet: React.FC<Props> = ({
 
         {request.resume_bytes > 0 && (
           <p className="mt-3 text-[12px] text-[var(--ws-green)]">
-            Avvalgi urinishdan {formatBytes(request.resume_bytes)} allaqachon
-            bor — qolgani yuboriladi.
+            {t("resumeNote", { size: formatBytes(request.resume_bytes) })}
           </p>
         )}
 
@@ -133,14 +157,14 @@ export const IncomingRequestSheet: React.FC<Props> = ({
           <span className="ws-checkbox" data-checked={trust}>
             {trust && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
           </span>
-          {request.from_name}'ga ishonaman — keyingi safar so'ramasin
+          {t("trust", { name: request.from_name })}
         </button>
 
         <p
           className="mt-3 text-[11px] text-[var(--ws-label-3)] truncate"
           title={receiveDir}
         >
-          Saqlanadi: {shortDir(receiveDir)}
+          {t("savedTo", { dir: shortDir(receiveDir) })}
         </p>
 
         <div className="mt-5 grid grid-cols-2 gap-2">
@@ -149,7 +173,7 @@ export const IncomingRequestSheet: React.FC<Props> = ({
             onClick={() => answer(false)}
             disabled={busy}
           >
-            Rad etish
+            {t("decline")}
           </button>
           <button
             className="ws-btn ws-btn-primary justify-center h-8 inline-flex gap-1.5"
@@ -158,7 +182,7 @@ export const IncomingRequestSheet: React.FC<Props> = ({
             autoFocus
           >
             {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            Qabul qilish
+            {t("accept")}
           </button>
         </div>
       </div>
