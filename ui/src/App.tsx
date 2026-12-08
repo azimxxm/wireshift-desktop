@@ -2,12 +2,20 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Sidebar, TabId } from "./components/Sidebar";
-import { TransferView, ExportScope } from "./components/TransferView";
+import {
+  TransferView,
+  ExportScope,
+  DiskSpace,
+  PendingBytes,
+  DISK_RESERVE_BYTES,
+} from "./components/TransferView";
 import { MediaExplorer } from "./components/MediaExplorer";
+import { AppFilesView } from "./components/AppFilesBrowser";
 import { CableSpeedView } from "./components/CableSpeedView";
 import { DiagnosticsView } from "./components/DiagnosticsView";
 import { SettingsView } from "./components/SettingsView";
 import { AboutModal } from "./components/AboutModal";
+import { applyAppIcon, appIconSrc } from "./appIcons";
 import { ImportView, ImportBusyState } from "./components/ImportView";
 import { WifiView } from "./components/wifi/WifiView";
 import { MacLinkView } from "./components/maclink/MacLinkView";
@@ -21,17 +29,55 @@ import {
   MediaItem,
 } from "./types";
 import { useSettings } from "./hooks/useSettings";
-import { sidecarKey } from "./utils/format";
+import { useExclusions } from "./hooks/useExclusions";
+import { CleanupView } from "./components/cleanup/CleanupView";
+import { formatBytes, sidecarKey } from "./utils/format";
+import { defineDict, useT } from "./i18n";
+
+const dict = defineDict({
+  uz: {
+    etaMin: "{m} daq {s} s",
+    etaSec: "{s} s",
+    pickFolder: "Fayllarni saqlash papkasini tanlang",
+    exportError: "Eksport jarayonida xatolik yuz berdi: ",
+    noSpace: "Mac diskida joy yetmaydi. Yana {need} bo'shating yoki boshqa diskni tanlang",
+    copying: "Ko'chirilmoqda",
+    toPeer: "{name}'ga",
+    fromPeer: "{name}'dan",
+  },
+  en: {
+    etaMin: "{m} min {s} s",
+    etaSec: "{s} s",
+    pickFolder: "Choose a folder to save files",
+    exportError: "An error occurred during export: ",
+    noSpace: "Not enough space on the Mac disk. Free {need} more or pick another disk",
+    copying: "Copying",
+    toPeer: "To {name}",
+    fromPeer: "From {name}",
+  },
+  ru: {
+    etaMin: "{m} мин {s} с",
+    etaSec: "{s} с",
+    pickFolder: "Выберите папку для сохранения файлов",
+    exportError: "Ошибка при экспорте: ",
+    noSpace: "На диске Mac не хватает места. Освободите ещё {need} или выберите другой диск",
+    copying: "Копирование",
+    toPeer: "Для {name}",
+    fromPeer: "От {name}",
+  },
+});
 
 export interface ExportResult {
   copied: number;
   skipped: number;
 }
 
-const formatEta = (secs: number) =>
-  secs > 60 ? `${Math.floor(secs / 60)} daq ${secs % 60} s` : `${secs} s`;
-
 export function App() {
+  const t = useT(dict);
+  const formatEta = (secs: number) =>
+    secs > 60
+      ? t("etaMin", { m: Math.floor(secs / 60), s: secs % 60 })
+      : t("etaSec", { s: secs });
   const [currentTab, setCurrentTab] = useState<TabId>("transfer");
   const [devices, setDevices] = useState<ConnectedDevice[]>([]);
   const [sourceUdid, setSourceUdid] = useState<string>("");
@@ -39,6 +85,11 @@ export function App() {
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const { settings, update: updateSetting } = useSettings();
+
+  // Dock icon follows the logo picked in Settings (re-applied on every launch)
+  useEffect(() => {
+    applyAppIcon(settings.appIcon).catch((e) => console.warn("app icon", e));
+  }, [settings.appIcon]);
   const exportPath = settings.exportPath;
   const setExportPath = (p: string) => updateSetting("exportPath", p);
 
@@ -57,6 +108,8 @@ export function App() {
   const [copiedBytes, setCopiedBytes] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
+  const [disk, setDisk] = useState<DiskSpace | null>(null);
+  const [pendingBytes, setPendingBytes] = useState<PendingBytes | null>(null);
 
   // Mac -> iPhone import (state lives in ImportView, this mirrors it for the sidebar)
   const [importBusy, setImportBusy] = useState<ImportBusyState>({
@@ -126,6 +179,7 @@ export function App() {
 
   const sourceDevice =
     devices.find((d) => d.udid === sourceUdid) || devices[0] || null;
+  const exclusions = useExclusions(sourceDevice?.udid);
 
   useEffect(() => {
     if (!sourceUdid && devices.length > 0) setSourceUdid(devices[0].udid);
@@ -164,7 +218,7 @@ export function App() {
     setExportResult(null);
   }, [sourceDevice?.udid]);
 
-  // ⌘1-7 pages (sidebar order), ⌘, settings, ⌘R rescan
+  // ⌘1-8 pages (sidebar order), ⌘, settings, ⌘R rescan
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.altKey || e.ctrlKey) return;
@@ -174,8 +228,10 @@ export function App() {
         "3": "wifi",
         "4": "mac",
         "5": "media",
-        "6": "cable",
-        "7": "diagnostics",
+        "6": "files",
+        "7": "cable",
+        "8": "cleanup",
+        "9": "diagnostics",
         ",": "settings",
       };
       if (tabs[e.key]) {
@@ -198,7 +254,7 @@ export function App() {
         directory: true,
         multiple: false,
         defaultPath: exportPath || undefined,
-        title: "Fayllarni saqlash papkasini tanlang",
+        title: t("pickFolder"),
       });
       if (selected && typeof selected === "string") setExportPath(selected);
     } catch (err) {
@@ -235,6 +291,49 @@ export function App() {
   };
 
   /** One export path for everything: optional skip of already-saved files, then copy with live progress. */
+  // Mac free space + what a bulk export would really add (new, not excluded files)
+  useEffect(() => {
+    if (isExporting) return;
+    let cancelled = false;
+    const dir = exportPath || "~/Pictures/WireShift_Exports";
+    invoke<DiskSpace>("disk_space", { path: dir })
+      .then((d) => !cancelled && setDisk(d))
+      .catch((e) => console.debug("disk space", e));
+    if (!catalog) {
+      setPendingBytes(null);
+      return;
+    }
+    const media = catalog.items.filter(
+      (i) => i.kind !== "sidecar" && !exclusions.excluded.has(i.path),
+    );
+    const sum = (items: MediaItem[]) => {
+      const out = { all: 0, video: 0, photo: 0 };
+      for (const i of items) {
+        out.all += i.size_bytes;
+        if (i.kind === "video" || i.kind === "photo") out[i.kind] += i.size_bytes;
+      }
+      return out;
+    };
+    if (!settings.skipExisting) {
+      setPendingBytes(sum(media));
+      return;
+    }
+    invoke<string[]>("filter_new_files", {
+      destinationDir: dir,
+      items: media.map((i) => [i.path, i.size_bytes]),
+      keepAlbums: true,
+    })
+      .then((fresh) => {
+        if (cancelled) return;
+        const set = new Set(fresh);
+        setPendingBytes(sum(media.filter((i) => set.has(i.path))));
+      })
+      .catch((e) => console.debug("pending bytes", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [catalog, exportPath, settings.skipExisting, exclusions.excluded, isExporting, exportResult]);
+
   const runExport = async (items: MediaItem[], keepAlbums: boolean) => {
     if (!sourceDevice || items.length === 0 || isExportingRef.current) return;
     let targetDir = exportPath;
@@ -273,6 +372,16 @@ export function App() {
       }
 
       const totalBytes = todo.reduce((acc, i) => acc + i.size_bytes, 0) || 1;
+      // a full disk mid-copy leaves half-written files: refuse up front
+      const space = await invoke<DiskSpace>("disk_space", { path: targetDir }).catch(() => null);
+      if (space && space.free_bytes < totalBytes + DISK_RESERVE_BYTES) {
+        alert(
+          t("noSpace", {
+            need: formatBytes(totalBytes + DISK_RESERVE_BYTES - space.free_bytes),
+          }),
+        );
+        return;
+      }
       setTotalCount(todo.length);
 
       // Files already in the folder must not count as progress
@@ -322,6 +431,7 @@ export function App() {
         destinationDir: targetDir,
         paths: todo.map((i) => i.path),
         keepAlbums,
+        parallel: settings.parallelTransfers,
       });
       setProgress(100);
       setExportResult({ copied: todo.length, skipped });
@@ -330,7 +440,7 @@ export function App() {
       console.error("Export error:", err);
       // cancel also lands here; only report real failures
       if (isExportingRef.current)
-        alert("Eksport jarayonida xatolik yuz berdi: " + err);
+        alert(t("exportError") + err);
     } finally {
       if (progressTimer) clearInterval(progressTimer);
       setIsExporting(false);
@@ -357,7 +467,8 @@ export function App() {
           ? i.kind === "photo"
           : i.kind !== "sidecar",
     );
-    runExport(withSidecars(picked), true);
+    // files marked "don't copy" on the Clean Up page are skipped in bulk exports
+    runExport(withSidecars(picked.filter((i) => !exclusions.excluded.has(i.path))), true);
   };
 
   const handleExportSelectedMedia = async (paths: string[]) => {
@@ -369,7 +480,14 @@ export function App() {
     );
   };
 
-  const progressLabel = `Ko'chirilmoqda · ${progress}%${speedText ? ` · ${speedText}` : ""}`;
+  // copy files back out of iPhone's "Recently Deleted" (Clean Up card)
+  const handleSaveTrashed = async (paths: string[]) => {
+    const set = new Set(paths);
+    const items = (catalog?.trashed ?? []).filter((i) => set.has(i.path));
+    await runExport(items, false);
+  };
+
+  const progressLabel = `${t("copying")} · ${progress}%${speedText ? ` · ${speedText}` : ""}`;
 
   /** What the sidebar progress card shows: export, then iPhone import, then Mac <-> Mac */
   const sidebarJob = (() => {
@@ -387,7 +505,7 @@ export function App() {
     const sending = job === st.send;
     const pct = job.total > 0 ? Math.floor((job.done / job.total) * 100) : 0;
     const speed = sending ? mac.speeds.send : mac.speeds.recv;
-    const who = st.send && sending ? `${st.send.peer_name}'ga` : `${st.receive?.from_name ?? "Mac"}'dan`;
+    const who = st.send && sending ? t("toPeer", { name: st.send.peer_name }) : t("fromPeer", { name: st.receive?.from_name ?? "Mac" });
     return {
       progress: pct,
       label: `${who} · ${pct}%${speed > 0 ? ` · ${formatSpeed(speed)}` : ""}`,
@@ -438,7 +556,13 @@ export function App() {
             totalCount={totalCount}
             copiedBytes={copiedBytes}
             onOpenGallery={() => setCurrentTab("media")}
+            onOpenFiles={() => setCurrentTab("files")}
+            excludedCount={exclusions.excluded.size}
+            onClearExclusions={exclusions.clear}
+            onOpenCleanup={() => setCurrentTab("cleanup")}
             onOpenCableSpeed={() => setCurrentTab("cable")}
+            disk={disk}
+            pendingBytes={pendingBytes}
           />
         )}
 
@@ -484,6 +608,22 @@ export function App() {
           />
         )}
 
+        {currentTab === "files" && (
+          <AppFilesView udid={sourceDevice?.is_trusted ? sourceDevice.udid : undefined} destinationDir={exportPath} />
+        )}
+
+        {currentTab === "cleanup" && (
+          <CleanupView
+            udid={sourceDevice?.is_trusted ? sourceDevice.udid : undefined}
+            deviceName={sourceDevice?.name}
+            destinationDir={exportPath}
+            exclusions={exclusions}
+            similar={settings.similarThreshold}
+            onSimilarChange={(v) => updateSetting("similarThreshold", v)}
+            onSaveToMac={handleSaveTrashed}
+          />
+        )}
+
         {currentTab === "cable" && (
           <CableSpeedView device={sourceDevice} catalog={catalog} />
         )}
@@ -517,6 +657,7 @@ export function App() {
       />
 
       <AboutModal
+        iconSrc={appIconSrc(settings.appIcon)}
         isOpen={isAboutOpen}
         onClose={() => setIsAboutOpen(false)}
         status={systemStatus}

@@ -3,6 +3,7 @@ import { Smartphone, Copy, Check, RefreshCw, Info } from "lucide-react";
 import { ConnectedDevice } from "../types";
 import { PageHeader } from "./PageHeader";
 import { formatBytes } from "../utils/format";
+import { defineDict, useT } from "../i18n";
 
 interface DiagnosticsViewProps {
   device: ConnectedDevice | null;
@@ -10,30 +11,103 @@ interface DiagnosticsViewProps {
   isRefreshing: boolean;
 }
 
-// Apple region suffix from the model number (MYWN3 + J/A)
-const REGIONS: Record<string, string> = {
-  "J/A": "Yaponiya — kamera ovozini o'chirib bo'lmaydi",
-  "LL/A": "AQSh",
-  "ZD/A": "Yevropa",
-  "ZP/A": "Gonkong",
-  "ZA/A": "Singapur",
-  "CH/A": "Xitoy (2 ta jismoniy SIM)",
-  "KH/A": "Janubiy Koreya — kamera ovozi doimiy",
-  "B/A": "Buyuk Britaniya",
-  "X/A": "Avstraliya",
-  "RU/A": "Rossiya",
-  "AE/A": "BAA",
-  "TU/A": "Turkiya",
-  "HN/A": "Hindiston",
-  "VN/A": "Vyetnam",
-  "AA/A": "Yaqin Sharq",
-};
+const dict = defineDict({
+  uz: {
+    title: "Qurilma holati", copy: "Nusxalash", noIphone: "iPhone ulanmagan",
+    emptyHint: "Batareya, xotira va qurilma ma'lumotlari shu yerda chiqadi.",
+    reread: "Qayta o'qish (⌘R)", batteryHealth: "Batareya salomatligi",
+    cycles: "{n} sikl", good: "Yaxshi holatda", replace: "Almashtirish tavsiya etiladi",
+    capacityLine: "{now} / {design} mAh (hozirgi / zavod sig'imi)",
+    diagTimeout: "Diagnostika xizmati javob bermadi — telefon ekranini ochib, qayta o'qing.",
+    storage: "Xotira", freeSpace: "{size} bo'sh", usedOf: "/ {size} band",
+    storageNote: "Tizim qismi va keshlar ham hisobga olingan.",
+    battery: "Batareya", charge: "Zaryad", charging: " · quvvatlanmoqda",
+    chargeCycles: "Zaryadlash sikllari", currentCapacity: "Hozirgi sig'im",
+    designCapacity: "Zavod sig'imi", voltage: "Kuchlanish", powerSource: "Quvvat manbai",
+    device: "Qurilma", model: "Model", region: "Hudud", serial: "Seriya raqami",
+    identifier: "Identifikator", processor: "Protsessor", modem: "Modem dasturi",
+    connectivity: "Aloqa", phoneNumber: "Telefon raqami", wifiAddress: "Wi‑Fi manzili",
+    status: "Holat", activation: "Aktivatsiya", activated: "Faollashtirilgan",
+    screen: "Ekran", locked: "Qulflangan", unlocked: "Ochiq",
+    trustLabel: "Kompyuterga ishonch", trusted: "Berilgan", pending: "Kutilmoqda",
+    cable: "Kabel", timeZone: "Vaqt mintaqasi",
+    partsNote: "Displey, kamera yoki batareya almashtirilganini kabel orqali aniqlab bo'lmaydi. iPhone'da ko'ring: Sozlamalar → Umumiy → Haqida → «Qismlar va servis tarixi».",
+    simReady: "Tayyor", simNone: "SIM yo'q", simPin: "PIN bilan qulflangan",
+    regJA: "Yaponiya — kamera ovozini o'chirib bo'lmaydi", regLL: "AQSh", regZD: "Yevropa",
+    regZP: "Gonkong", regZA: "Singapur", regCH: "Xitoy (2 ta jismoniy SIM)",
+    regKH: "Janubiy Koreya — kamera ovozi doimiy", regB: "Buyuk Britaniya",
+    regX: "Avstraliya", regRU: "Rossiya", regAE: "BAA", regTU: "Turkiya",
+    regHN: "Hindiston", regVN: "Vyetnam", regAA: "Yaqin Sharq",
+  },
+  en: {
+    title: "Device Info", copy: "Copy", noIphone: "No iPhone connected",
+    emptyHint: "Battery, storage and device details will appear here.",
+    reread: "Reload (⌘R)", batteryHealth: "Battery Health",
+    cycles: "{n} cycles", good: "In good condition", replace: "Replacement recommended",
+    capacityLine: "{now} / {design} mAh (current / design capacity)",
+    diagTimeout: "The diagnostics service didn't respond — unlock the iPhone and reload.",
+    storage: "Storage", freeSpace: "{size} free", usedOf: "/ {size} used",
+    storageNote: "System data and caches are included.",
+    battery: "Battery", charge: "Charge", charging: " · charging",
+    chargeCycles: "Charge cycles", currentCapacity: "Current capacity",
+    designCapacity: "Design capacity", voltage: "Voltage", powerSource: "Power source",
+    device: "Device", model: "Model", region: "Region", serial: "Serial number",
+    identifier: "Identifier", processor: "Chip", modem: "Modem firmware",
+    connectivity: "Connectivity", phoneNumber: "Phone number", wifiAddress: "Wi‑Fi address",
+    status: "Status", activation: "Activation", activated: "Activated",
+    screen: "Screen", locked: "Locked", unlocked: "Unlocked",
+    trustLabel: "Computer trust", trusted: "Granted", pending: "Pending",
+    cable: "Cable", timeZone: "Time zone",
+    partsNote: "A replaced display, camera or battery can't be detected over the cable. Check on the iPhone: Settings → General → About → “Parts and Service History”.",
+    simReady: "Ready", simNone: "No SIM", simPin: "Locked with PIN",
+    regJA: "Japan — camera shutter sound can't be turned off", regLL: "United States", regZD: "Europe",
+    regZP: "Hong Kong", regZA: "Singapore", regCH: "China (2 physical SIMs)",
+    regKH: "South Korea — camera shutter sound is always on", regB: "United Kingdom",
+    regX: "Australia", regRU: "Russia", regAE: "UAE", regTU: "Türkiye",
+    regHN: "India", regVN: "Vietnam", regAA: "Middle East",
+  },
+  ru: {
+    title: "Состояние устройства", copy: "Копировать", noIphone: "iPhone не подключён",
+    emptyHint: "Здесь появятся данные о батарее, памяти и устройстве.",
+    reread: "Обновить (⌘R)", batteryHealth: "Состояние батареи",
+    cycles: "Циклов: {n}", good: "В хорошем состоянии", replace: "Рекомендуется замена",
+    capacityLine: "{now} / {design} mAh (текущая / заводская ёмкость)",
+    diagTimeout: "Служба диагностики не ответила — разблокируйте iPhone и обновите.",
+    storage: "Память", freeSpace: "свободно {size}", usedOf: "/ {size} занято",
+    storageNote: "Системные данные и кэш учтены.",
+    battery: "Батарея", charge: "Заряд", charging: " · заряжается",
+    chargeCycles: "Циклы зарядки", currentCapacity: "Текущая ёмкость",
+    designCapacity: "Заводская ёмкость", voltage: "Напряжение", powerSource: "Источник питания",
+    device: "Устройство", model: "Модель", region: "Регион", serial: "Серийный номер",
+    identifier: "Идентификатор", processor: "Процессор", modem: "Прошивка модема",
+    connectivity: "Связь", phoneNumber: "Номер телефона", wifiAddress: "Адрес Wi‑Fi",
+    status: "Статус", activation: "Активация", activated: "Активирован",
+    screen: "Экран", locked: "Заблокирован", unlocked: "Разблокирован",
+    trustLabel: "Доверие компьютеру", trusted: "Предоставлено", pending: "Ожидается",
+    cable: "Кабель", timeZone: "Часовой пояс",
+    partsNote: "Замену дисплея, камеры или батареи нельзя определить по кабелю. Посмотрите на iPhone: Настройки → Основные → Об этом устройстве → «Детали и история обслуживания».",
+    simReady: "Готова", simNone: "Нет SIM", simPin: "Заблокирована PIN-кодом",
+    regJA: "Япония — звук затвора камеры нельзя отключить", regLL: "США", regZD: "Европа",
+    regZP: "Гонконг", regZA: "Сингапур", regCH: "Китай (2 физические SIM)",
+    regKH: "Южная Корея — звук затвора всегда включён", regB: "Великобритания",
+    regX: "Австралия", regRU: "Россия", regAE: "ОАЭ", regTU: "Турция",
+    regHN: "Индия", regVN: "Вьетнам", regAA: "Ближний Восток",
+  },
+});
 
-const SIM_STATUS: Record<string, string> = {
-  kCTSIMSupportSIMStatusReady: "Tayyor",
-  kCTSIMSupportSIMStatusNotInserted: "SIM yo'q",
-  kCTSIMSupportSIMStatusPINLocked: "PIN bilan qulflangan",
-};
+// Apple region suffix from the model number (MYWN3 + J/A) -> dict key
+const REGIONS = {
+  "J/A": "regJA", "LL/A": "regLL", "ZD/A": "regZD", "ZP/A": "regZP",
+  "ZA/A": "regZA", "CH/A": "regCH", "KH/A": "regKH", "B/A": "regB",
+  "X/A": "regX", "RU/A": "regRU", "AE/A": "regAE", "TU/A": "regTU",
+  "HN/A": "regHN", "VN/A": "regVN", "AA/A": "regAA",
+} as const;
+
+const SIM_STATUS = {
+  kCTSIMSupportSIMStatusReady: "simReady",
+  kCTSIMSupportSIMStatusNotInserted: "simNone",
+  kCTSIMSupportSIMStatusPINLocked: "simPin",
+} as const;
 
 const Row: React.FC<{
   label: string;
@@ -41,6 +115,7 @@ const Row: React.FC<{
   copy?: string | null;
   mono?: boolean;
 }> = ({ label, value, copy, mono }) => {
+  const t = useT(dict);
   const [copied, setCopied] = useState(false);
   return (
     <div className="ws-row !min-h-[34px] !py-1.5">
@@ -54,7 +129,7 @@ const Row: React.FC<{
         {copy && (
           <button
             className="ws-icon-btn !w-5 !h-5 shrink-0"
-            title="Nusxalash"
+            title={t("copy")}
             onClick={() => {
               navigator.clipboard.writeText(copy);
               setCopied(true);
@@ -102,18 +177,19 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
   onRefresh,
   isRefreshing,
 }) => {
+  const t = useT(dict);
   if (!device) {
     return (
       <>
-        <PageHeader title="Diagnostika" />
+        <PageHeader title={t("title")} />
         <div className="flex-1 flex flex-col items-center justify-center text-center gap-1 pb-16">
           <Smartphone
             className="w-8 h-8 text-[var(--ws-label-3)] mb-2"
             strokeWidth={1.4}
           />
-          <p className="text-[13px] font-medium text-white">iPhone ulanmagan</p>
+          <p className="text-[13px] font-medium text-white">{t("noIphone")}</p>
           <p className="text-[12px] text-[var(--ws-label-2)]">
-            Batareya, xotira va qurilma ma'lumotlari shu yerda chiqadi.
+            {t("emptyHint")}
           </p>
         </div>
       </>
@@ -135,16 +211,19 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
     d.model_number && d.region_info
       ? `${d.model_number}${d.region_info}`
       : d.model_number;
-  const region = d.region_info ? REGIONS[d.region_info] : undefined;
+  const regionKey = d.region_info
+    ? (REGIONS as Record<string, keyof typeof dict.uz>)[d.region_info]
+    : undefined;
+  const region = regionKey ? t(regionKey) : undefined;
 
   return (
     <>
-      <PageHeader title="Diagnostika" subtitle={device.name}>
+      <PageHeader title={t("title")} subtitle={device.name}>
         <button
           className="ws-icon-btn"
           onClick={onRefresh}
           disabled={isRefreshing}
-          title="Qayta o'qish (⌘R)"
+          title={t("reread")}
         >
           <RefreshCw
             className={`w-4 h-4 ${isRefreshing ? "animate-spin" : ""}`}
@@ -177,11 +256,11 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
             <div className="ws-group p-4">
               <div className="flex items-baseline justify-between">
                 <span className="text-[12px] text-[var(--ws-label-2)]">
-                  Batareya salomatligi
+                  {t("batteryHealth")}
                 </span>
                 <span className="text-[12px] text-[var(--ws-label-2)] tabular-nums">
                   {battery?.cycle_count != null
-                    ? `${battery.cycle_count} sikl`
+                    ? t("cycles", { n: battery.cycle_count })
                     : ""}
                 </span>
               </div>
@@ -195,27 +274,27 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
                 {health !== null && (
                   <span className="text-[12px] text-[var(--ws-label-2)]">
                     {health >= 80
-                      ? "Yaxshi holatda"
-                      : "Almashtirish tavsiya etiladi"}
+                      ? t("good")
+                      : t("replace")}
                   </span>
                 )}
               </div>
               <Meter percent={health ?? 0} color={healthColor} />
               <p className="mt-2 text-[11px] text-[var(--ws-label-3)] tabular-nums">
                 {battery?.nominal_capacity_mah && battery?.design_capacity_mah
-                  ? `${battery.nominal_capacity_mah} / ${battery.design_capacity_mah} mAh (hozirgi / zavod sig'imi)`
-                  : "Diagnostika xizmati javob bermadi — telefon ekranini ochib, qayta o'qing."}
+                  ? t("capacityLine", { now: battery.nominal_capacity_mah, design: battery.design_capacity_mah })
+                  : t("diagTimeout")}
               </p>
             </div>
 
             <div className="ws-group p-4">
               <div className="flex items-baseline justify-between">
                 <span className="text-[12px] text-[var(--ws-label-2)]">
-                  Xotira
+                  {t("storage")}
                 </span>
                 <span className="text-[12px] text-[var(--ws-label-2)] tabular-nums">
                   {storage
-                    ? `${formatBytes(storage.available_bytes)} bo'sh`
+                    ? t("freeSpace", { size: formatBytes(storage.available_bytes) })
                     : ""}
                 </span>
               </div>
@@ -225,34 +304,34 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
                 </span>
                 {storage && (
                   <span className="text-[12px] text-[var(--ws-label-2)]">
-                    / {formatBytes(storage.total_bytes)} band
+                    {t("usedOf", { size: formatBytes(storage.total_bytes) })}
                   </span>
                 )}
               </div>
               <Meter percent={usedPct} color="var(--ws-accent)" />
               <p className="mt-2 text-[11px] text-[var(--ws-label-3)]">
-                Tizim qismi va keshlar ham hisobga olingan.
+                {t("storageNote")}
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-4 gap-y-6 items-start">
             <div className="space-y-6">
-              <Section title="Batareya">
+              <Section title={t("battery")}>
                 <Row
-                  label="Zaryad"
+                  label={t("charge")}
                   value={
                     battery
-                      ? `${battery.charge_percent}%${battery.is_charging ? " · quvvatlanmoqda" : ""}`
+                      ? `${battery.charge_percent}%${battery.is_charging ? t("charging") : ""}`
                       : undefined
                   }
                 />
                 <Row
-                  label="Zaryadlash sikllari"
+                  label={t("chargeCycles")}
                   value={battery?.cycle_count ?? undefined}
                 />
                 <Row
-                  label="Hozirgi sig'im"
+                  label={t("currentCapacity")}
                   value={
                     battery?.nominal_capacity_mah
                       ? `${battery.nominal_capacity_mah} mAh`
@@ -260,7 +339,7 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
                   }
                 />
                 <Row
-                  label="Zavod sig'imi"
+                  label={t("designCapacity")}
                   value={
                     battery?.design_capacity_mah
                       ? `${battery.design_capacity_mah} mAh`
@@ -268,7 +347,7 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
                   }
                 />
                 <Row
-                  label="Kuchlanish"
+                  label={t("voltage")}
                   value={
                     battery?.voltage_mv
                       ? `${(battery.voltage_mv / 1000).toFixed(2)} V`
@@ -277,16 +356,16 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
                 />
                 {battery?.adapter_watts ? (
                   <Row
-                    label="Quvvat manbai"
+                    label={t("powerSource")}
                     value={`${battery.adapter_watts} W`}
                   />
                 ) : null}
               </Section>
 
-              <Section title="Qurilma">
-                <Row label="Model" value={model} copy={model} />
+              <Section title={t("device")}>
+                <Row label={t("model")} value={model} copy={model} />
                 <Row
-                  label="Hudud"
+                  label={t("region")}
                   value={
                     d.region_info
                       ? `${d.region_info}${region ? ` · ${region}` : ""}`
@@ -294,29 +373,29 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
                   }
                 />
                 <Row
-                  label="Seriya raqami"
+                  label={t("serial")}
                   value={device.serial_number}
                   copy={device.serial_number}
                   mono
                 />
                 <Row
-                  label="Identifikator"
+                  label={t("identifier")}
                   value={`${device.product_type} · ${d.hardware_model ?? ""}`}
                 />
-                <Row label="Protsessor" value={d.chip} />
-                <Row label="Modem dasturi" value={d.baseband_version} />
+                <Row label={t("processor")} value={d.chip} />
+                <Row label={t("modem")} value={d.baseband_version} />
                 <Row label="UDID" value={device.udid} copy={device.udid} mono />
               </Section>
             </div>
 
             <div className="space-y-6">
-              <Section title="Aloqa">
+              <Section title={t("connectivity")}>
                 <Row label="IMEI" value={d.imei} copy={d.imei} mono />
                 {d.imei2 && (
                   <Row label="IMEI 2" value={d.imei2} copy={d.imei2} mono />
                 )}
                 <Row
-                  label="Telefon raqami"
+                  label={t("phoneNumber")}
                   value={d.phone_number}
                   copy={d.phone_number}
                 />
@@ -324,47 +403,47 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
                   label="SIM"
                   value={
                     d.sim_status
-                      ? (SIM_STATUS[d.sim_status] ?? d.sim_status)
+                      ? (SIM_STATUS[d.sim_status as keyof typeof SIM_STATUS]
+                          ? t(SIM_STATUS[d.sim_status as keyof typeof SIM_STATUS])
+                          : d.sim_status)
                       : undefined
                   }
                 />
-                <Row label="Wi‑Fi manzili" value={d.wifi_address} mono />
+                <Row label={t("wifiAddress")} value={d.wifi_address} mono />
                 <Row label="Bluetooth" value={d.bluetooth_address} mono />
               </Section>
 
-              <Section title="Holat">
+              <Section title={t("status")}>
                 <Row
-                  label="Aktivatsiya"
+                  label={t("activation")}
                   value={
                     d.activation_state === "Activated"
-                      ? "Faollashtirilgan"
+                      ? t("activated")
                       : d.activation_state
                   }
                 />
                 <Row
-                  label="Ekran"
+                  label={t("screen")}
                   value={
                     d.screen_locked == null
                       ? undefined
                       : d.screen_locked
-                        ? "Qulflangan"
-                        : "Ochiq"
+                        ? t("locked")
+                        : t("unlocked")
                   }
                 />
                 <Row
-                  label="Kompyuterga ishonch"
-                  value={device.is_trusted ? "Berilgan" : "Kutilmoqda"}
+                  label={t("trustLabel")}
+                  value={device.is_trusted ? t("trusted") : t("pending")}
                 />
-                <Row label="Kabel" value={device.connection.bus_type} />
-                <Row label="Vaqt mintaqasi" value={d.time_zone} />
+                <Row label={t("cable")} value={device.connection.bus_type} />
+                <Row label={t("timeZone")} value={d.time_zone} />
               </Section>
 
               <div className="flex gap-2 px-1 text-[11px] text-[var(--ws-label-3)] leading-relaxed">
                 <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
                 <span>
-                  Displey, kamera yoki batareya almashtirilganini kabel orqali
-                  aniqlab bo'lmaydi. iPhone'da ko'ring: Sozlamalar → Umumiy →
-                  Haqida → «Qismlar va servis tarixi».
+                  {t("partsNote")}
                 </span>
               </div>
             </div>

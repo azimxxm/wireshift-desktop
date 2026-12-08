@@ -10,7 +10,29 @@ import { WifiSpeed } from "./WifiSpeed";
 import { IncomingList, OutgoingList } from "./WifiLists";
 import { useWifiStatus } from "./useWifiStatus";
 import { useFileDrop } from "../../hooks/useFileDrop";
+import { defineDict, useT } from "../../i18n";
 import "./wifi.css";
+const dict = defineDict({
+  uz: {
+    title: "Wi-Fi ulashish", subtitle: "iPhone ↔ Mac · kabelsiz", howItWorks: "Qanday ishlaydi?",
+    pickFolder: "Papkani tanlang", pickFiles: "Telefonga yuboriladigan fayllar",
+    sameNetwork: "Telefon va Mac bitta Wi-Fi tarmog'ida bo'lishi kerak. Sahifa ochilmasa —",
+    whatToDo: "nima qilish kerak?",
+  },
+  en: {
+    title: "Wi-Fi Share", subtitle: "iPhone ↔ Mac · wireless", howItWorks: "How does it work?",
+    pickFolder: "Choose a folder", pickFiles: "Files to send to the phone",
+    sameNetwork: "The phone and Mac must be on the same Wi-Fi network. If the page won't open —",
+    whatToDo: "what to do?",
+  },
+  ru: {
+    title: "Wi-Fi обмен", subtitle: "iPhone ↔ Mac · без кабеля", howItWorks: "Как это работает?",
+    pickFolder: "Выберите папку", pickFiles: "Файлы для отправки на телефон",
+    sameNetwork: "Телефон и Mac должны быть в одной сети Wi-Fi. Если страница не открывается —",
+    whatToDo: "что делать?",
+  },
+});
+
 
 interface WifiViewProps {
   /** settings.exportPath; empty = the default export folder */
@@ -24,6 +46,7 @@ const sessionFolderName = () => {
 };
 
 export const WifiView: React.FC<WifiViewProps> = ({ exportPath }) => {
+  const t = useT(dict);
   const { status, speeds, refresh } = useWifiStatus();
   const [info, setInfo] = useState<WifiInfo | null>(null);
   const [starting, setStarting] = useState(false);
@@ -79,7 +102,7 @@ export const WifiView: React.FC<WifiViewProps> = ({ exportPath }) => {
       const picked = await openDialog({
         multiple: true,
         directory,
-        title: directory ? "Papkani tanlang" : "Telefonga yuboriladigan fayllar",
+        title: directory ? t("pickFolder") : t("pickFiles"),
       });
       if (picked) addPaths(Array.isArray(picked) ? picked : [picked]);
     } catch (e) {
@@ -99,9 +122,9 @@ export const WifiView: React.FC<WifiViewProps> = ({ exportPath }) => {
 
   return (
     <>
-      <PageHeader title="Wi-Fi orqali" subtitle="iPhone ↔ Mac · kabelsiz">
+      <PageHeader title={t("title")} subtitle={t("subtitle")}>
         <button className="ws-btn inline-flex items-center gap-1.5" onClick={() => setHelpOpen(true)}>
-          <HelpCircle className="w-3.5 h-3.5" /> Qanday ishlaydi?
+          <HelpCircle className="w-3.5 h-3.5" /> {t("howItWorks")}
         </button>
       </PageHeader>
       <WifiHelp isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
@@ -134,9 +157,9 @@ export const WifiView: React.FC<WifiViewProps> = ({ exportPath }) => {
           />
           {running && (
             <p className="text-[12px] text-[var(--ws-label-3)] text-center">
-              Telefon va Mac bitta Wi-Fi tarmog'ida bo'lishi kerak. Sahifa ochilmasa —{" "}
+              {t("sameNetwork")}{" "}
               <button className="ws-link" onClick={() => setHelpOpen(true)}>
-                nima qilish kerak?
+                {t("whatToDo")}
               </button>
             </p>
           )}

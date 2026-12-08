@@ -34,6 +34,91 @@ import {
 import { PageHeader } from "./PageHeader";
 import { ImportHelp } from "./ImportHelp";
 import { formatBytes } from "../utils/format";
+import { defineDict, useT } from "../i18n";
+
+const dict = defineDict({
+  uz: {
+    pickFilesTitle: "iPhone'ga yuboriladigan fayllar", filterMedia: "Video va rasmlar",
+    filterAll: "Hamma fayllar", pickFolderTitle: "Papkani tanlang",
+    busyLabel: "iPhone'ga · {p}%",
+    subtitle: "Ilova papkasiga yuborish", howItWorks: "Qanday ishlaydi?",
+    recipient: "Qabul qiluvchi", noIphone: "iPhone ulanmagan", freeSpace: "{size} bo'sh",
+    appOnPhone: "Telefondagi ilova",
+    appHint: "Fayllar shu ilovaning papkasiga tushadi (Files → On My iPhone)",
+    notInFiles: " (Files'da ko'rinmaydi)", reloadApps: "Ilovalarni qayta o'qish",
+    connectHint: "Telefonni USB kabel bilan ulang va ekranida «Ishonish»ni bosing.",
+    trustHint: "Telefonda «Ishonish»ni bosing.",
+    noApps: "Telefonda fayl qabul qiladigan ilova topilmadi. VLC, LumaFusion yoki «Documents» kabi Files'da papkasi bor ilova kerak.",
+    appHidden: "{app} papkasi Files ilovasida ko'rinmaydi — fayllarni faqat shu ilova ichida ochasiz. «Save to Photos» uchun Files'da ko'rinadigan ilovani tanlang.",
+    files: "Fayllar", dropHere: "Video va rasmlarni shu yerga torting",
+    dropHint: "yoki pastdagi tugmalar bilan tanlang — papka ichidagilar ham qo'shiladi",
+    dirCount: "{n} ta · ", remove: "Olib tashlash", addFile: "Fayl qo'shish…",
+    addFolder: "Papka qo'shish…", totalCount: "{n} ta · {size}", clear: "Tozalash",
+    folderName: "Telefondagi papka nomi", sending: "Yuborilmoqda: {file}",
+    preparing: "Tayyorlanmoqda…", progressCount: "{d} / {t} ta · {size}", stop: "To'xtatish",
+    whatToDo: "Nima qilish kerak?", sent: "{n} ta fayl telefonga yuborildi.",
+    noDelete: "Telefonda hech narsa o'chirilmaydi — fayllar yangi papkaga qo'shiladi.",
+    send: "iPhone'ga yuborish", saveToPhotos: "Rasmlar ilovasiga saqlash (telefonda)",
+    s1pre: "", s1post: "ilovasini oching →",
+    s2pre: "Yuqoridagi", s2mid: "→ pastda",
+    s3pre: "", s3post: "tugmasi →", s3alt: "(yoki «Save Images / Videos»)",
+    cleanupNote: "Saqlangandan keyin papkani Files'dan o'chirsangiz bo'ladi — joy ikki marta band bo'lmaydi.",
+  },
+  en: {
+    pickFilesTitle: "Files to send to iPhone", filterMedia: "Videos and photos",
+    filterAll: "All files", pickFolderTitle: "Choose a folder",
+    busyLabel: "To iPhone · {p}%",
+    subtitle: "Send to an app folder", howItWorks: "How It Works",
+    recipient: "Recipient", noIphone: "No iPhone connected", freeSpace: "{size} free",
+    appOnPhone: "App on iPhone",
+    appHint: "Files go into this app's folder (Files → On My iPhone)",
+    notInFiles: " (not visible in Files)", reloadApps: "Reload apps",
+    connectHint: "Connect your iPhone with a USB cable and tap “Trust” on its screen.",
+    trustHint: "Tap “Trust” on your iPhone.",
+    noApps: "No app that accepts files was found on the iPhone. You need an app with a folder in Files, such as VLC, LumaFusion or Documents.",
+    appHidden: "The {app} folder isn't visible in the Files app — you can only open the files inside that app. To use “Save to Photos”, choose an app that appears in Files.",
+    files: "Files", dropHere: "Drag videos and photos here",
+    dropHint: "or choose them with the buttons below — folder contents are added too",
+    dirCount: "{n} items · ", remove: "Remove", addFile: "Add File…",
+    addFolder: "Add Folder…", totalCount: "{n} items · {size}", clear: "Clear",
+    folderName: "Folder name on iPhone", sending: "Sending: {file}",
+    preparing: "Preparing…", progressCount: "{d} / {t} items · {size}", stop: "Stop",
+    whatToDo: "What should I do?", sent: "{n} files sent to iPhone.",
+    noDelete: "Nothing on the iPhone is deleted — files are added to a new folder.",
+    send: "Send to iPhone", saveToPhotos: "Save to Photos (on iPhone)",
+    s1pre: "Open the ", s1post: "app →",
+    s2pre: "Tap", s2mid: "→ then",
+    s3pre: "Tap ", s3post: "→", s3alt: "(or “Save Images / Videos”)",
+    cleanupNote: "After saving, you can delete the folder in Files — it won't take up space twice.",
+  },
+  ru: {
+    pickFilesTitle: "Файлы для отправки на iPhone", filterMedia: "Видео и фото",
+    filterAll: "Все файлы", pickFolderTitle: "Выберите папку",
+    busyLabel: "На iPhone · {p}%",
+    subtitle: "Отправка в папку приложения", howItWorks: "Как это работает?",
+    recipient: "Получатель", noIphone: "iPhone не подключён", freeSpace: "свободно {size}",
+    appOnPhone: "Приложение на iPhone",
+    appHint: "Файлы попадут в папку этого приложения (Files → On My iPhone)",
+    notInFiles: " (не видно в Files)", reloadApps: "Обновить список приложений",
+    connectHint: "Подключите iPhone USB-кабелем и нажмите «Доверять» на его экране.",
+    trustHint: "Нажмите «Доверять» на iPhone.",
+    noApps: "На iPhone не найдено приложений, принимающих файлы. Нужно приложение с папкой в Files, например VLC, LumaFusion или Documents.",
+    appHidden: "Папка {app} не отображается в приложении Files — файлы можно открыть только внутри этого приложения. Для «Save to Photos» выберите приложение, видимое в Files.",
+    files: "Файлы", dropHere: "Перетащите сюда видео и фото",
+    dropHint: "или выберите кнопками ниже — содержимое папок тоже добавится",
+    dirCount: "{n} шт. · ", remove: "Убрать", addFile: "Добавить файл…",
+    addFolder: "Добавить папку…", totalCount: "{n} шт. · {size}", clear: "Очистить",
+    folderName: "Имя папки на iPhone", sending: "Отправка: {file}",
+    preparing: "Подготовка…", progressCount: "{d} / {t} шт. · {size}", stop: "Остановить",
+    whatToDo: "Что делать?", sent: "Файлов отправлено на iPhone: {n}.",
+    noDelete: "Ничего на iPhone не удаляется — файлы добавляются в новую папку.",
+    send: "Отправить на iPhone", saveToPhotos: "Сохранение в «Фото» (на iPhone)",
+    s1pre: "Откройте приложение ", s1post: "→",
+    s2pre: "Нажмите", s2mid: "→ затем",
+    s3pre: "Нажмите ", s3post: "→", s3alt: "(или «Save Images / Videos»)",
+    cleanupNote: "После сохранения папку в Files можно удалить — место не будет занято дважды.",
+  },
+});
 
 export interface ImportBusyState {
   active: boolean;
@@ -105,6 +190,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
   onPreferredAppChange,
   onBusyChange,
 }) => {
+  const t = useT(dict);
   const [apps, setApps] = useState<SharedApp[] | null>(null);
   const [appsLoading, setAppsLoading] = useState(false);
   const [appsError, setAppsError] = useState("");
@@ -175,10 +261,10 @@ export const ImportView: React.FC<ImportViewProps> = ({
     getCurrentWebview()
       .onDragDropEvent((event) => {
         if (!visibleRef.current || busyRef.current) return;
-        const t = event.payload.type;
-        if (t === "enter" || t === "over") setIsDragOver(true);
-        else if (t === "leave") setIsDragOver(false);
-        else if (t === "drop") {
+        const kind = event.payload.type;
+        if (kind === "enter" || kind === "over") setIsDragOver(true);
+        else if (kind === "leave") setIsDragOver(false);
+        else if (kind === "drop") {
           setIsDragOver(false);
           addPaths(event.payload.paths);
         }
@@ -192,13 +278,13 @@ export const ImportView: React.FC<ImportViewProps> = ({
     try {
       const picked = await openDialog({
         multiple: true,
-        title: "iPhone'ga yuboriladigan fayllar",
+        title: t("pickFilesTitle"),
         filters: [
           {
-            name: "Video va rasmlar",
+            name: t("filterMedia"),
             extensions: [...VIDEO_EXT, ...PHOTO_EXT],
           },
-          { name: "Hamma fayllar", extensions: ["*"] },
+          { name: t("filterAll"), extensions: ["*"] },
         ],
       });
       if (picked) addPaths(Array.isArray(picked) ? picked : [picked]);
@@ -212,7 +298,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
       const picked = await openDialog({
         directory: true,
         multiple: true,
-        title: "Papkani tanlang",
+        title: t("pickFolderTitle"),
       });
       if (picked) addPaths(Array.isArray(picked) ? picked : [picked]);
     } catch (e) {
@@ -238,9 +324,9 @@ export const ImportView: React.FC<ImportViewProps> = ({
     onBusyChange({
       active: isImporting,
       progress: percent,
-      label: `iPhone'ga · ${percent}%${speedText ? ` · ${speedText}` : ""}`,
+      label: `${t("busyLabel", { p: percent })}${speedText ? ` · ${speedText}` : ""}`,
     });
-  }, [isImporting, percent, speedText, onBusyChange]);
+  }, [isImporting, percent, speedText, onBusyChange, t]);
 
   const start = async () => {
     if (!udid || !selectedApp || items.length === 0 || isImporting) return;
@@ -306,12 +392,12 @@ export const ImportView: React.FC<ImportViewProps> = ({
 
   return (
     <>
-      <PageHeader title="iPhone'ga yuborish" subtitle="Mac → iPhone">
+      <PageHeader title="Mac → iPhone" subtitle={t("subtitle")}>
         <button
           className="ws-btn inline-flex items-center gap-1.5"
           onClick={() => setHelpOpen(true)}
         >
-          <HelpCircle className="w-3.5 h-3.5" /> Qanday ishlaydi?
+          <HelpCircle className="w-3.5 h-3.5" /> {t("howItWorks")}
         </button>
       </PageHeader>
 
@@ -325,7 +411,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-[720px] mx-auto px-6 py-6 space-y-6">
           <section>
-            <div className="ws-section-title">Qabul qiluvchi</div>
+            <div className="ws-section-title">{t("recipient")}</div>
             <div className="ws-group">
               <div className="ws-row">
                 <div className="flex items-center gap-3 min-w-0">
@@ -347,23 +433,22 @@ export const ImportView: React.FC<ImportViewProps> = ({
                     <span className="text-[13px] truncate">
                       {device
                         ? device.name || device.marketing_name
-                        : "iPhone ulanmagan"}
+                        : t("noIphone")}
                     </span>
                   )}
                 </div>
                 {device?.storage && (
                   <span className="text-[12px] text-[var(--ws-label-2)] tabular-nums shrink-0">
-                    {formatBytes(device.storage.available_bytes)} bo'sh
+                    {t("freeSpace", { size: formatBytes(device.storage.available_bytes) })}
                   </span>
                 )}
               </div>
 
               <div className="ws-row">
                 <div className="min-w-0">
-                  <div className="text-[13px]">Telefondagi ilova</div>
+                  <div className="text-[13px]">{t("appOnPhone")}</div>
                   <div className="text-[11px] text-[var(--ws-label-2)] mt-0.5">
-                    Fayllar shu ilovaning papkasiga tushadi (Files → On My
-                    iPhone)
+                    {t("appHint")}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -379,7 +464,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
                       {apps.map((a) => (
                         <option key={a.bundle_id} value={a.bundle_id}>
                           {a.name}
-                          {a.visible_in_files ? "" : " (Files'da ko'rinmaydi)"}
+                          {a.visible_in_files ? "" : t("notInFiles")}
                         </option>
                       ))}
                     </select>
@@ -390,7 +475,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
                   )}
                   <button
                     className="ws-icon-btn"
-                    title="Ilovalarni qayta o'qish"
+                    title={t("reloadApps")}
                     disabled={!udid || appsLoading || isImporting}
                     onClick={loadApps}
                   >
@@ -402,12 +487,12 @@ export const ImportView: React.FC<ImportViewProps> = ({
 
             {!device && (
               <p className="mt-2 text-[12px] text-[var(--ws-label-2)]">
-                Telefonni USB kabel bilan ulang va ekranida «Ishonish»ni bosing.
+                {t("connectHint")}
               </p>
             )}
             {device && !device.is_trusted && (
               <p className="mt-2 text-[12px] text-[var(--ws-orange)]">
-                Telefonda «Ishonish»ni bosing.
+                {t("trustHint")}
               </p>
             )}
             {appsError && (
@@ -417,21 +502,18 @@ export const ImportView: React.FC<ImportViewProps> = ({
             )}
             {apps && apps.length === 0 && (
               <p className="mt-2 text-[12px] text-[var(--ws-orange)]">
-                Telefonda fayl qabul qiladigan ilova topilmadi. VLC, LumaFusion
-                yoki «Documents» kabi Files'da papkasi bor ilova kerak.
+                {t("noApps")}
               </p>
             )}
             {selectedApp && !selectedApp.visible_in_files && (
               <p className="mt-2 text-[12px] text-[var(--ws-orange)]">
-                {selectedApp.name} papkasi Files ilovasida ko'rinmaydi —
-                fayllarni faqat shu ilova ichida ochasiz. «Save to Photos» uchun
-                Files'da ko'rinadigan ilovani tanlang.
+                {t("appHidden", { app: selectedApp.name })}
               </p>
             )}
           </section>
 
           <section>
-            <div className="ws-section-title">Fayllar</div>
+            <div className="ws-section-title">{t("files")}</div>
             <div
               className={`ws-group transition-colors ${
                 isDragOver
@@ -446,11 +528,10 @@ export const ImportView: React.FC<ImportViewProps> = ({
                     strokeWidth={1.4}
                   />
                   <p className="text-[13px] font-medium text-white">
-                    Video va rasmlarni shu yerga torting
+                    {t("dropHere")}
                   </p>
                   <p className="text-[12px] text-[var(--ws-label-2)] mt-0.5">
-                    yoki pastdagi tugmalar bilan tanlang — papka ichidagilar ham
-                    qo'shiladi
+                    {t("dropHint")}
                   </p>
                 </div>
               ) : (
@@ -465,12 +546,12 @@ export const ImportView: React.FC<ImportViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-[12px] text-[var(--ws-label-2)] tabular-nums">
-                          {i.is_dir ? `${i.file_count} ta · ` : ""}
+                          {i.is_dir ? t("dirCount", { n: i.file_count }) : ""}
                           {formatBytes(i.size_bytes)}
                         </span>
                         <button
                           className="ws-icon-btn !w-5 !h-5"
-                          title="Olib tashlash"
+                          title={t("remove")}
                           disabled={isImporting}
                           onClick={() =>
                             setItems((prev) =>
@@ -492,27 +573,27 @@ export const ImportView: React.FC<ImportViewProps> = ({
                     onClick={pickFiles}
                     disabled={isImporting}
                   >
-                    <FilePlus2 className="w-3.5 h-3.5" /> Fayl qo'shish…
+                    <FilePlus2 className="w-3.5 h-3.5" /> {t("addFile")}
                   </button>
                   <button
                     className="ws-btn inline-flex items-center gap-1.5"
                     onClick={pickFolder}
                     disabled={isImporting}
                   >
-                    <FolderPlus className="w-3.5 h-3.5" /> Papka qo'shish…
+                    <FolderPlus className="w-3.5 h-3.5" /> {t("addFolder")}
                   </button>
                 </div>
                 {items.length > 0 && (
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-[12px] text-[var(--ws-label-2)] tabular-nums">
-                      {totals.n} ta · {formatBytes(totals.b)}
+                      {t("totalCount", { n: totals.n, size: formatBytes(totals.b) })}
                     </span>
                     <button
                       className="ws-link text-[12px]"
                       disabled={isImporting}
                       onClick={() => setItems([])}
                     >
-                      Tozalash
+                      {t("clear")}
                     </button>
                   </div>
                 )}
@@ -521,7 +602,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
           </section>
 
           <section>
-            <div className="ws-section-title">Telefondagi papka nomi</div>
+            <div className="ws-section-title">{t("folderName")}</div>
             <div className="ws-group">
               <div className="ws-row">
                 <input
@@ -529,7 +610,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
                   disabled={isImporting}
                   onChange={(e) => setFolderName(e.target.value)}
                   className="ws-field text-[13px] w-full"
-                  aria-label="Telefondagi papka nomi"
+                  aria-label={t("folderName")}
                 />
               </div>
             </div>
@@ -540,8 +621,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
               <div className="flex items-center justify-between text-[12px]">
                 <span className="text-white font-medium truncate">
                   {prog?.current_file
-                    ? `Yuborilmoqda: ${prog.current_file}`
-                    : "Tayyorlanmoqda…"}
+                    ? t("sending", { file: prog.current_file })
+                    : t("preparing")}
                 </span>
                 <span className="tabular-nums text-white font-medium">
                   {percent}%
@@ -553,11 +634,11 @@ export const ImportView: React.FC<ImportViewProps> = ({
               <div className="flex items-center justify-between text-[12px] text-[var(--ws-label-2)] tabular-nums">
                 <span>
                   {prog &&
-                    `${prog.done_files} / ${prog.total_files} ta · ${formatBytes(prog.done_bytes)}`}
+                    t("progressCount", { d: prog.done_files, t: prog.total_files, size: formatBytes(prog.done_bytes) })}
                   {speedText && ` · ${speedText}`}
                 </span>
                 <button className="ws-btn" onClick={cancel}>
-                  To'xtatish
+                  {t("stop")}
                 </button>
               </div>
             </section>
@@ -569,16 +650,16 @@ export const ImportView: React.FC<ImportViewProps> = ({
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     {error}
                     <button className="ws-link ml-1" onClick={() => setHelpOpen(true)}>
-                      Nima qilish kerak?
+                      {t("whatToDo")}
                     </button>
                   </span>
                 ) : result ? (
                   <span className="inline-flex items-center gap-1.5 text-[var(--ws-green)]">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    {result.copied} ta fayl telefonga yuborildi.
+                    {t("sent", { n: result.copied })}
                   </span>
                 ) : (
-                  "Telefonda hech narsa o'chirilmaydi — fayllar yangi papkaga qo'shiladi."
+                  t("noDelete")
                 )}
               </div>
               <button
@@ -586,7 +667,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
                 disabled={!canStart}
                 onClick={start}
               >
-                iPhone'ga yuborish
+                {t("send")}
               </button>
             </div>
           )}
@@ -594,25 +675,24 @@ export const ImportView: React.FC<ImportViewProps> = ({
           {result && selectedApp && (
             <section className="ws-group p-4">
               <div className="text-[13px] font-medium text-white mb-2">
-                Rasmlar ilovasiga saqlash (telefonda)
+                {t("saveToPhotos")}
               </div>
               <ol className="list-decimal pl-5 space-y-1 text-[12px] text-[var(--ws-label)]">
                 <li>
-                  <b>Files</b> ilovasini oching → <b>On My iPhone</b> →{" "}
+                  {t("s1pre")}<b>Files</b> {t("s1post")} <b>On My iPhone</b> →{" "}
                   <b>{selectedApp.name}</b> →{" "}
                   <b className="selectable">{result.folder}</b>
                 </li>
                 <li>
-                  Yuqoridagi <b>⋯</b> → <b>Select</b> → pastda <b>Select All</b>
+                  {t("s2pre")} <b>⋯</b> → <b>Select</b> {t("s2mid")} <b>Select All</b>
                 </li>
                 <li>
-                  <b>Share</b> tugmasi → <b>Save {result.copied} Items</b> (yoki
-                  «Save Images / Videos»)
+                  {t("s3pre")}<b>Share</b> {t("s3post")} <b>Save {result.copied} Items</b>{" "}
+                  {t("s3alt")}
                 </li>
               </ol>
               <p className="mt-2 text-[11px] text-[var(--ws-label-2)]">
-                Saqlangandan keyin papkani Files'dan o'chirsangiz bo'ladi — joy
-                ikki marta band bo'lmaydi.
+                {t("cleanupNote")}
               </p>
             </section>
           )}

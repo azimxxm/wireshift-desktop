@@ -2,10 +2,12 @@ import React from "react";
 import {
   ArrowLeftRight,
   Activity,
+  Sparkles,
   Settings,
   Info,
   RefreshCw,
   Images,
+  FolderOpen,
   Gauge,
   Smartphone,
   X,
@@ -15,8 +17,9 @@ import {
 } from "lucide-react";
 import { ConnectedDevice } from "../types";
 import { titlebarProps } from "../utils/windowDrag";
+import { defineDict, useT } from "../i18n";
 
-export type TabId = "transfer" | "import" | "wifi" | "mac" | "media" | "cable" | "diagnostics" | "settings";
+export type TabId = "transfer" | "import" | "wifi" | "mac" | "media" | "files" | "cable" | "cleanup" | "diagnostics" | "settings";
 
 interface SidebarProps {
   currentTab: TabId;
@@ -35,20 +38,71 @@ interface SidebarProps {
   progressTab: TabId;
 }
 
-const NAV: {
-  id: TabId;
-  label: string;
+const dict = defineDict({
+  uz: {
+    groupTransfer: "Ko'chirish", groupBrowse: "Ko'rish", groupTools: "Asboblar",
+    transfer: "Tez eksport", import: "Mac → iPhone", wifi: "Wi-Fi ulashish", mac: "Mac ↔ Mac",
+    media: "Galereya", files: "Fayllar", cable: "Kabel testi", cleanup: "Tozalash", diagnostics: "Qurilma holati",
+    devices: "Qurilmalar", rescan: "Qayta skanerlash (⌘R)", noDevice: "iPhone ulanmagan",
+    stop: "To'xtatish", settings: "Sozlamalar", about: "WireShift haqida",
+  },
+  en: {
+    groupTransfer: "Transfer", groupBrowse: "Browse", groupTools: "Tools",
+    transfer: "Quick Export", import: "Mac → iPhone", wifi: "Wi-Fi Share", mac: "Mac ↔ Mac",
+    media: "Gallery", files: "Files", cable: "Cable Test", cleanup: "Clean Up", diagnostics: "Device Info",
+    devices: "Devices", rescan: "Rescan (⌘R)", noDevice: "No iPhone connected",
+    stop: "Stop", settings: "Settings", about: "About WireShift",
+  },
+  ru: {
+    groupTransfer: "Передача", groupBrowse: "Просмотр", groupTools: "Инструменты",
+    transfer: "Быстрый экспорт", import: "Mac → iPhone", wifi: "Wi-Fi обмен", mac: "Mac ↔ Mac",
+    media: "Галерея", files: "Файлы", cable: "Тест кабеля", cleanup: "Очистка", diagnostics: "Состояние устройства",
+    devices: "Устройства", rescan: "Обновить (⌘R)", noDevice: "iPhone не подключён",
+    stop: "Остановить", settings: "Настройки", about: "О WireShift",
+  },
+});
+type Key = keyof typeof dict.uz;
+
+type NavItem = {
+  id: TabId & Key;
+  label?: never;
   icon: React.ElementType;
   shortcut: string;
-}[] = [
-  { id: "transfer", label: "Eksport", icon: ArrowLeftRight, shortcut: "⌘1" },
-  { id: "import", label: "iPhone'ga yuborish", icon: Upload, shortcut: "⌘2" },
-  { id: "wifi", label: "Wi-Fi orqali", icon: Wifi, shortcut: "⌘3" },
-  { id: "mac", label: "Mac ↔ Mac", icon: Laptop, shortcut: "⌘4" },
-  { id: "media", label: "Galereya", icon: Images, shortcut: "⌘5" },
-  { id: "cable", label: "Kabel tezligi", icon: Gauge, shortcut: "⌘6" },
-  { id: "diagnostics", label: "Diagnostika", icon: Activity, shortcut: "⌘7" },
+};
+
+// grouped by what the page does; shortcuts follow this order (⌘1-8)
+const NAV_GROUPS: { title: Key; items: NavItem[] }[] = [
+  {
+    title: "groupTransfer",
+    items: [
+      { id: "transfer",  icon: ArrowLeftRight, shortcut: "⌘1" },
+      { id: "import",  icon: Upload, shortcut: "⌘2" },
+      { id: "wifi",  icon: Wifi, shortcut: "⌘3" },
+      { id: "mac",  icon: Laptop, shortcut: "⌘4" },
+    ],
+  },
+  {
+    title: "groupBrowse",
+    items: [
+      { id: "media",  icon: Images, shortcut: "⌘5" },
+      { id: "files",  icon: FolderOpen, shortcut: "⌘6" },
+    ],
+  },
+  {
+    title: "groupTools",
+    items: [
+      { id: "cable",  icon: Gauge, shortcut: "⌘7" },
+      { id: "cleanup",  icon: Sparkles, shortcut: "⌘8" },
+      { id: "diagnostics",  icon: Activity, shortcut: "⌘9" },
+    ],
+  },
 ];
+
+const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <span className="block px-2 mb-1 text-[11px] font-semibold text-[var(--ws-label-3)]">
+    {children}
+  </span>
+);
 
 const SidebarItem: React.FC<{
   active: boolean;
@@ -90,33 +144,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
   progressLabel,
   onCancel,
   progressTab,
-}) => (
+}) => {
+  const t = useT(dict);
+  return (
   <aside className="w-[220px] shrink-0 flex flex-col border-r border-black/40 bg-black/[0.12]">
     {/* traffic-light zone, drags the window like a real titlebar */}
     <div {...titlebarProps} className="h-[52px] shrink-0" />
 
-    <nav className="px-2.5 space-y-0.5">
-      {NAV.map((item) => (
-        <SidebarItem
-          key={item.id}
-          active={currentTab === item.id}
-          onClick={() => setCurrentTab(item.id)}
-          icon={item.icon}
-          label={item.label}
-          title={`${item.label} (${item.shortcut})`}
-        />
+    <nav className="px-2.5 space-y-4">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.title}>
+          <SectionTitle>{t(group.title)}</SectionTitle>
+          <div className="space-y-0.5">
+            {group.items.map((item) => (
+              <SidebarItem
+                key={item.id}
+                active={currentTab === item.id}
+                onClick={() => setCurrentTab(item.id)}
+                icon={item.icon}
+                label={t(item.id)}
+                title={`${t(item.id)} (${item.shortcut})`}
+              />
+            ))}
+          </div>
+        </div>
       ))}
     </nav>
 
-    <div className="mt-5 px-2.5">
+    <div className="mt-4 px-2.5">
       <div className="flex items-center justify-between px-2 mb-1">
         <span className="text-[11px] font-semibold text-[var(--ws-label-3)]">
-          Qurilmalar
+          {t("devices")}
         </span>
         <button
           onClick={onRefresh}
           disabled={isRefreshing}
-          title="Qayta skanerlash (⌘R)"
+          title={t("rescan")}
           className="ws-icon-btn !w-5 !h-5"
         >
           <RefreshCw
@@ -127,7 +190,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {devices.length === 0 ? (
         <p className="px-2 py-1 text-[12px] text-[var(--ws-label-3)]">
-          iPhone ulanmagan
+          {t("noDevice")}
         </p>
       ) : (
         <div className="space-y-0.5">
@@ -168,7 +231,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
           <button
             onClick={onCancel}
-            title="To'xtatish"
+            title={t("stop")}
             className="ws-icon-btn !w-5 !h-5 shrink-0"
           >
             <X className="w-3 h-3" />
@@ -185,15 +248,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         active={currentTab === "settings"}
         onClick={() => setCurrentTab("settings")}
         icon={Settings}
-        label="Sozlamalar"
-        title="Sozlamalar (⌘,)"
+        label={t("settings")}
+        title={`${t("settings")} (⌘,)`}
       />
       <SidebarItem
         active={false}
         onClick={onOpenAbout}
         icon={Info}
-        label="WireShift haqida"
+        label={t("about")}
       />
     </div>
   </aside>
 );
+};

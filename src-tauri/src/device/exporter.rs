@@ -31,12 +31,69 @@ pub struct MediaCatalogSummary {
     pub items: Vec<MediaItem>,
 }
 
+impl MediaCatalogSummary {
+    /// Splits off files in iPhone's "Recently Deleted" (and their .AAE/Live sidecars);
+    /// totals are recounted for what is left.
+    pub fn split_trashed(mut self, trashed: &std::collections::HashSet<String>) -> (Self, Vec<MediaItem>) {
+        if trashed.is_empty() {
+            return (self, Vec::new());
+        }
+        let stem = |i: &MediaItem| {
+            let base = i.name.rsplit_once('.').map(|(b, _)| b).unwrap_or(&i.name).to_uppercase();
+            // edit data of IMG_1.HEIC is IMG_1.AAE or IMG_O1.AAE
+            (i.album.clone(), base.replacen("IMG_O", "IMG_", 1))
+        };
+        let gone: std::collections::HashSet<(String, String)> =
+            self.items.iter().filter(|i| trashed.contains(&i.path)).map(|i| stem(i)).collect();
+        let (out, keep): (Vec<MediaItem>, Vec<MediaItem>) = std::mem::take(&mut self.items).into_iter().partition(|i| {
+            trashed.contains(&i.path) || (i.kind == "sidecar" && gone.contains(&stem(i)))
+        });
+        let mut s = MediaCatalogSummary {
+            total_files: 0, total_bytes: 0, video_count: 0, video_bytes: 0,
+            photo_count: 0, photo_bytes: 0, other_count: 0, other_bytes: 0, items: Vec::new(),
+        };
+        for i in &keep {
+            s.total_files += 1;
+            s.total_bytes += i.size_bytes;
+            match i.kind.as_str() {
+                "video" => { s.video_count += 1; s.video_bytes += i.size_bytes; }
+                "photo" => { s.photo_count += 1; s.photo_bytes += i.size_bytes; }
+                _ => { s.other_count += 1; s.other_bytes += i.size_bytes; }
+            }
+        }
+        s.items = keep;
+        (s, out)
+    }
+
+    /// Catalog without "Recently Deleted" files; the Photos DB read is best-effort
+    pub async fn fetch_visible(udid: &str) -> Result<(Self, Vec<MediaItem>), String> {
+        let catalog = FileExporter::fetch_media_catalog(udid).await?;
+        let trashed = match super::photos_db::fetch(udid).await {
+            Ok(db) => tokio::task::spawn_blocking(move || super::photos_db::trashed_paths(&db))
+                .await
+                .map_err(|e| e.to_string())?
+                .unwrap_or_else(|e| {
+                    tracing::warn!("trashed list unavailable: {}", e);
+                    Default::default()
+                }),
+            Err(e) => {
+                tracing::warn!("photos db unavailable: {}", e);
+                Default::default()
+            }
+        };
+        Ok(catalog.split_trashed(&trashed))
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct ExportProgress {
     pub copied_files: usize,
     pub copied_bytes: u64,
     pub current_album: String,
 }
+
+/// Upper limit for parallel afcclient sessions (more gives nothing, measured on iPhone 16 Pro Max)
+pub const MAX_PARALLEL_TRANSFERS: usize = 4;
 
 pub struct FileExporter;
 
@@ -298,6 +355,15 @@ impl FileExporter {
         }
     }
 
+    /// Where an already-saved copy of this device file lives (flat first, then album folder)
+    pub fn find_saved_copy(destination_dir: &str, device_path: &str) -> Option<PathBuf> {
+        let dest = Self::resolve_path(destination_dir);
+        [false, true]
+            .into_iter()
+            .map(|keep_albums| Self::local_target(&dest, device_path, keep_albums))
+            .find(|p| p.is_file())
+    }
+
     /// Drop files that already exist on the Mac with the same size (re-runs copy only new files)
     pub async fn filter_new_files(
         destination_dir: &str,
@@ -322,6 +388,7 @@ impl FileExporter {
         destination_dir: &str,
         paths: Vec<String>,
         keep_albums: bool,
+        parallel: usize,
     ) -> Result<usize, String> {
         Self::reset_cancel();
         if Self::is_cancelled() {
@@ -336,38 +403,53 @@ impl FileExporter {
             return Ok(0);
         }
 
-        // Build single batch script with all `get "<remote>" "<local>"` commands
-        let mut script = String::new();
-        for path in &paths {
+        // Split the files over N afcclient sessions: one session leaves the cable idle
+        // while the phone answers each request (measured: 1 lane ~190 MB/s, 4 lanes ~440 MB/s)
+        let lanes = parallel.clamp(1, MAX_PARALLEL_TRANSFERS).min(paths.len());
+        let mut scripts = vec![String::new(); lanes];
+        for (i, path) in paths.iter().enumerate() {
             let local_dest = Self::local_target(&dest, path, keep_albums);
             if let Some(parent) = local_dest.parent() {
                 let _ = tokio::fs::create_dir_all(parent).await;
             }
-            script.push_str(&format!("get \"{}\" \"{}\"\n", path, local_dest.display()));
-        }
-        script.push_str("exit\n");
-
-        let mut child = Bridge::tokio_cmd("afcclient")
-            .kill_on_drop(true)
-            .arg("-u")
-            .arg(udid)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("afcclient ishga tushmadi: {}", e))?;
-
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(script.as_bytes()).await;
-            let _ = stdin.flush().await;
-            drop(stdin);
+            scripts[i % lanes].push_str(&format!("get \"{}\" \"{}\"\n", path, local_dest.display()));
         }
 
-        let output = child.wait_with_output().await.map_err(|e| e.to_string())?;
-        if !output.status.success() {
-            let err_msg = String::from_utf8_lossy(&output.stderr);
-            let out_msg = String::from_utf8_lossy(&output.stdout);
-            return Err(format!("afcclient bilan ko'chirishda xatolik yuz berdi: {} {}", err_msg.trim(), out_msg.trim()));
+        let runs = scripts.into_iter().map(|mut script| {
+            script.push_str("exit\n");
+            async move {
+                let mut child = Bridge::tokio_cmd("afcclient")
+                    .kill_on_drop(true)
+                    .arg("-u")
+                    .arg(udid)
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .map_err(|e| format!("afcclient ishga tushmadi: {}", e))?;
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(script.as_bytes()).await;
+                    let _ = stdin.flush().await;
+                    drop(stdin);
+                }
+                let output = child.wait_with_output().await.map_err(|e| e.to_string())?;
+                if !output.status.success() {
+                    let err_msg = String::from_utf8_lossy(&output.stderr);
+                    let out_msg = String::from_utf8_lossy(&output.stdout);
+                    return Err(format!(
+                        "afcclient bilan ko'chirishda xatolik yuz berdi: {} {}",
+                        err_msg.trim(),
+                        out_msg.trim()
+                    ));
+                }
+                Ok::<(), String>(())
+            }
+        });
+        for result in futures_util::future::join_all(runs).await {
+            result?;
+        }
+        if Self::is_cancelled() {
+            return Err("Eksport bekor qilindi".into());
         }
 
         Ok(paths.len())
@@ -745,7 +827,7 @@ mod tests {
 
         let todo = FileExporter::filter_new_files(&out, pairs.clone(), true).await;
         assert_eq!(todo.len(), 2);
-        FileExporter::export_selected_items(&udid, &out, todo, true).await.unwrap();
+        FileExporter::export_selected_items(&udid, &out, todo, true, 2).await.unwrap();
         for i in &small {
             let local = std::path::Path::new(&out).join(&i.album).join(&i.name);
             assert_eq!(std::fs::metadata(&local).unwrap().len(), i.size_bytes, "{}", local.display());

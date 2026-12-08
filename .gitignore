@@ -15,3 +15,7 @@ Thumbs.db
 
 # claude-agents: per-developer plugin profile (do not commit)
 .claude/settings.local.json
+src-tauri/resources/bin/wsmedia
+
+# design drafts (logo storyboards); the cut icons live in ui/public/logos
+images/

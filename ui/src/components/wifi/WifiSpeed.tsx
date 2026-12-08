@@ -2,6 +2,13 @@ import React from "react";
 import { ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
 import { formatBytes } from "../../utils/format";
 import { SpeedHistory } from "./useWifiStatus";
+import { defineDict, useT } from "../../i18n";
+const dict = defineDict({
+  uz: { total: "Jami", fromPhone: "Telefondan Mac'ga", toPhone: "Mac'dan telefonga" },
+  en: { total: "Total", fromPhone: "Phone to Mac", toPhone: "Mac to phone" },
+  ru: { total: "Всего", fromPhone: "С телефона на Mac", toPhone: "С Mac на телефон" },
+});
+
 
 const W = 240;
 const H = 40;
@@ -31,6 +38,7 @@ const SpeedTile: React.FC<{
   color: string;
   gradientId: string;
 }> = ({ label, icon: Icon, history, total, color, gradientId }) => {
+  const t = useT(dict);
   const { value, unit } = splitSpeed(history.at(-1) ?? 0);
   const { line, area } = sparkPath(history);
   return (
@@ -40,7 +48,7 @@ const SpeedTile: React.FC<{
           <Icon className="w-3.5 h-3.5" style={{ color }} /> {label}
         </span>
         <span className="tabular-nums normal-case tracking-normal font-normal">
-          Jami {formatBytes(total)}
+          {t("total")} {formatBytes(total)}
         </span>
       </div>
       <div className="flex items-baseline gap-1.5">
@@ -66,10 +74,12 @@ export const WifiSpeed: React.FC<{ speeds: SpeedHistory; received: number; sent:
   speeds,
   received,
   sent,
-}) => (
+}) => {
+  const t = useT(dict);
+  return (
   <section className="grid grid-cols-2 gap-3">
     <SpeedTile
-      label="Telefondan Mac'ga"
+      label={t("fromPhone")}
       icon={ArrowDownToLine}
       history={speeds.incoming}
       total={received}
@@ -77,7 +87,7 @@ export const WifiSpeed: React.FC<{ speeds: SpeedHistory; received: number; sent:
       gradientId="ws-spark-in"
     />
     <SpeedTile
-      label="Mac'dan telefonga"
+      label={t("toPhone")}
       icon={ArrowUpFromLine}
       history={speeds.outgoing}
       total={sent}
@@ -85,4 +95,5 @@ export const WifiSpeed: React.FC<{ speeds: SpeedHistory; received: number; sent:
       gradientId="ws-spark-out"
     />
   </section>
-);
+  );
+};

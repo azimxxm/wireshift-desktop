@@ -112,6 +112,8 @@ export interface MediaCatalogSummary {
   other_count: number;
   other_bytes: number;
   items: MediaItem[];
+  /** files in iPhone's "Recently Deleted" (kept out of items, gallery and exports) */
+  trashed?: MediaItem[];
 }
 
 /** iPhone app that accepts files from the Mac (house_arrest Documents) */
