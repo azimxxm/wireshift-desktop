@@ -847,7 +847,11 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
           savedPaths={savedPaths}
           udid={udid}
           destinationDir={destinationDir}
-          onClose={() => setDeleteOpen(false)}
+          onClose={() => {
+            setDeleteOpen(false);
+            // cancelled or failed: the phone may still have deleted some files
+            onRefreshCatalog();
+          }}
           onDone={(r: DeleteOutcome) => {
             setDeleteOpen(false);
             setSelectedPaths(new Set());
