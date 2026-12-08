@@ -837,6 +837,18 @@ const ReviewView: React.FC<{
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(category.id === "recently_deleted" ? [] : category.suggested),
   );
+  // ask the phone which of these still exist and take the rest off the list
+  const dropMissing = (asked: string[]) => {
+    if (!asked.length) return;
+    invoke<{ items: { path: string }[]; trashed?: { path: string }[] }>("fetch_media_catalog", { udid })
+      .then((c) => {
+        const present = new Set([...c.items, ...(c.trashed ?? [])].map((i) => i.path));
+        const gone = asked.filter((p) => !present.has(p));
+        if (gone.length) onPhoneChanged(gone);
+      })
+      .catch((e) => console.debug("Recheck after delete failed:", e));
+  };
+
   // regrouping changes the suggestions: start again from the new ones
   useEffect(() => {
     setSelected(new Set(category.id === "recently_deleted" ? [] : category.suggested));
@@ -1100,12 +1112,19 @@ const ReviewView: React.FC<{
           savedPaths={new Set()}
           udid={udid}
           destinationDir={destinationDir}
-          onClose={() => setDeleting(false)}
+          onClose={() => {
+            // cancelled or failed: the phone may still have deleted some of them
+            const asked = selectedList;
+            setDeleting(false);
+            dropMissing(asked);
+          }}
           onDone={(r) => {
+            const asked = selectedList;
             setDeleting(false);
             setSelected(new Set());
             setMessage(r.message);
             if (r.phoneDeleted.length) onPhoneChanged(r.phoneDeleted);
+            dropMissing(asked);
           }}
         />
       )}

@@ -15,6 +15,12 @@ struct CatalogIndex {
         hasFolders = entries.contains { !$0.folder.isEmpty }
     }
 
+    /// "IMG_7777.HEIC" -> "IMG_E7777.HEIC"
+    static func editedName(_ name: String) -> String? {
+        guard name.uppercased().hasPrefix("IMG_"), !name.uppercased().hasPrefix("IMG_E") else { return nil }
+        return "IMG_E" + name.dropFirst(4)
+    }
+
     /// Folder + name first. The AFC folder ("103APPLE") often differs from the
     /// ImageCaptureCore one ("202505_a"), so then fall back to name (+ size when given);
     /// the caller still requires exactly one hit.
@@ -24,6 +30,12 @@ struct CatalogIndex {
             return exact
         }
         let named = byName[request.name.lowercased()] ?? []
+        // an edited photo is listed only as its render "IMG_E7777.HEIC" (with the .AAE
+        // edit data attached); deleting that asset removes the original too
+        if named.isEmpty, let edited = Self.editedName(request.name),
+           let hits = byName[edited.lowercased()], hits.count == 1 {
+            return hits
+        }
         guard let size = request.size else { return named }
         let sameSize = named.filter { $0.size == size }
         if !sameSize.isEmpty { return sameSize }
