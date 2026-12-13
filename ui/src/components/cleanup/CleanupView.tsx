@@ -398,6 +398,8 @@ export const CleanupView: React.FC<Props> = ({
       if (!r) return r;
       const sizes = new Map(r.files.map((f) => [f.path, f.size]));
       const categories = r.categories.map((c) => {
+        // deleted photos now live in Recently Deleted: that page keeps (and later gains) them
+        if (c.id === "recently_deleted") return c;
         const suggested = c.suggested.filter((p) => !gone.has(p));
         const groups = c.groups
           .map((g) => ({ keep: g.keep, others: g.others.filter((p) => !gone.has(p)) }))
@@ -406,7 +408,8 @@ export const CleanupView: React.FC<Props> = ({
         // heavy videos count compression savings, not whole files; just never go below zero
         return { ...c, suggested, groups, bytes: Math.max(0, c.bytes - freed) };
       });
-      return { ...r, files: r.files.filter((f) => !gone.has(f.path)), categories };
+      // files stay: Recently Deleted still needs their names and sizes
+      return { ...r, categories };
     });
   };
 
@@ -431,7 +434,17 @@ export const CleanupView: React.FC<Props> = ({
     setOpen(null);
     if (!udid) return;
     invoke<Report | null>("cached_analysis", { udid })
-      .then((r) => r && setReport(r))
+      .then((r) => {
+        if (!r) return;
+        setReport(r);
+        // a saved report may still list photos deleted since then: drop those
+        invoke<{ trashed?: { path: string }[] }>("fetch_media_catalog", { udid })
+          .then((c) => {
+            const trashed = (c.trashed ?? []).map((i) => i.path);
+            if (trashed.length) dropDeleted(trashed);
+          })
+          .catch((e) => console.debug("Trashed check failed:", e));
+      })
       .catch((e) => console.debug("Cached analysis error:", e));
   }, [udid]);
 
@@ -838,7 +851,10 @@ const ReviewView: React.FC<{
     if (!asked.length) return;
     invoke<{ items: { path: string }[]; trashed?: { path: string }[] }>("fetch_media_catalog", { udid })
       .then((c) => {
-        const present = new Set([...c.items, ...(c.trashed ?? [])].map((i) => i.path));
+        // a photo in Recently Deleted is gone from the library (only that page still has it)
+        const present = new Set(
+          (category.id === "recently_deleted" ? c.trashed ?? [] : c.items).map((i) => i.path),
+        );
         const gone = asked.filter((p) => !present.has(p));
         if (gone.length) onPhoneChanged(gone);
       })

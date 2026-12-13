@@ -409,14 +409,40 @@ async fn companion_status_waking(udid: &str) -> Option<device::companion::Status
 const COMPANION_WAKE_TRIES: u32 = 8;
 const COMPANION_WAKE_STEP_MS: u64 = 750;
 
+async fn all_in_trash(udid: &str, device_paths: &[String]) -> bool {
+    let Ok(db) = device::photos_db::cached_or_fetch(udid).await else { return false };
+    let paths = device_paths.to_vec();
+    tokio::task::spawn_blocking(move || {
+        device::photos_db::trashed_paths(&db).is_ok_and(|t| !paths.is_empty() && paths.iter().all(|p| t.contains(p)))
+    })
+    .await
+    .unwrap_or(false)
+}
+
 async fn companion_delete(udid: &str, device_paths: &[String]) -> Option<Result<serde_json::Value, String>> {
+    // permanent delete from Recently Deleted: PhotoKit can't do that, ImageCaptureCore can
+    if all_in_trash(udid, device_paths).await {
+        return None;
+    }
     let status = companion_status_waking(udid).await?;
     if !status.usable() {
         return None;
     }
     let result = async {
         let ids = local_ids(udid, device_paths).await?;
-        let wanted: Vec<String> = ids.values().cloned().collect();
+        // already in Recently Deleted: Photos can't find them any more, but they are deleted
+        let db = device::photos_db::cached_or_fetch(udid).await?;
+        let trashed: std::collections::HashSet<String> = tokio::task::spawn_blocking(move || device::photos_db::trashed_paths(&db))
+            .await
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let wanted: Vec<String> = ids.iter().filter(|(p, _)| !trashed.contains(*p)).map(|(_, id)| id.clone()).collect();
+        if wanted.is_empty() {
+            // all of them already deleted: nothing to ask the phone
+            return Ok(serde_json::json!({ "deleted": device_paths, "failed": [], "not_found": [], "via": "companion" }));
+        }
         let id = udid.to_string();
         let reply = tokio::task::spawn_blocking(move || device::companion::delete(&id, &wanted))
             .await
@@ -429,7 +455,7 @@ async fn companion_delete(udid: &str, device_paths: &[String]) -> Option<Result<
         let (deleted, not_found): (Vec<String>, Vec<String>) = device_paths
             .iter()
             .cloned()
-            .partition(|p| ids.get(p).is_some_and(|id| gone.contains(id.as_str())));
+            .partition(|p| trashed.contains(p) || ids.get(p).is_some_and(|id| gone.contains(id.as_str())));
         tracing::info!("phone delete via companion: {} deleted, {} not found", deleted.len(), not_found.len());
         Ok(serde_json::json!({ "deleted": deleted, "failed": [], "not_found": not_found, "via": "companion" }))
     }
