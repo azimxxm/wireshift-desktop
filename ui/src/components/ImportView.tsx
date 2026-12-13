@@ -30,6 +30,7 @@ import {
   LocalItem,
   ImportProgress,
   ImportResult,
+  COMPANION_BUNDLE,
 } from "../types";
 import { PageHeader } from "./PageHeader";
 import { ImportHelp } from "./ImportHelp";
@@ -57,6 +58,8 @@ const dict = defineDict({
     folderName: "Telefondagi papka nomi", sending: "Yuborilmoqda: {file}",
     preparing: "Tayyorlanmoqda…", progressCount: "{d} / {t} ta · {size}", stop: "To'xtatish",
     whatToDo: "Nima qilish kerak?", sent: "{n} ta fayl telefonga yuborildi.",
+    photosSent: "{n} ta fayl to'g'ridan-to'g'ri Rasmlarga saqlandi.", photosFailed: "Saqlanmadi: {n} ta",
+    photosHint: "WireShift ilovasi orqali fayllar to'g'ridan-to'g'ri Rasmlarga tushadi. Ish tugaguncha ilova iPhone ekranida ochiq tursin.",
     noDelete: "Telefonda hech narsa o'chirilmaydi — fayllar yangi papkaga qo'shiladi.",
     send: "iPhone'ga yuborish", saveToPhotos: "Rasmlar ilovasiga saqlash (telefonda)",
     s1pre: "", s1post: "ilovasini oching →",
@@ -84,6 +87,8 @@ const dict = defineDict({
     folderName: "Folder name on iPhone", sending: "Sending: {file}",
     preparing: "Preparing…", progressCount: "{d} / {t} items · {size}", stop: "Stop",
     whatToDo: "What should I do?", sent: "{n} files sent to iPhone.",
+    photosSent: "{n} files saved straight into Photos.", photosFailed: "Not saved: {n}",
+    photosHint: "With the WireShift app, files go straight into Photos. Keep the app open on the iPhone until it finishes.",
     noDelete: "Nothing on the iPhone is deleted — files are added to a new folder.",
     send: "Send to iPhone", saveToPhotos: "Save to Photos (on iPhone)",
     s1pre: "Open the ", s1post: "app →",
@@ -111,6 +116,8 @@ const dict = defineDict({
     folderName: "Имя папки на iPhone", sending: "Отправка: {file}",
     preparing: "Подготовка…", progressCount: "{d} / {t} шт. · {size}", stop: "Остановить",
     whatToDo: "Что делать?", sent: "Файлов отправлено на iPhone: {n}.",
+    photosSent: "Сохранено прямо в «Фото»: {n}.", photosFailed: "Не сохранено: {n}",
+    photosHint: "Через приложение WireShift файлы попадают прямо в «Фото». Держите приложение открытым на iPhone до конца.",
     noDelete: "Ничего на iPhone не удаляется — файлы добавляются в новую папку.",
     send: "Отправить на iPhone", saveToPhotos: "Сохранение в «Фото» (на iPhone)",
     s1pre: "Откройте приложение ", s1post: "→",
@@ -209,6 +216,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
   const udid = device?.is_trusted ? device.udid : "";
   const selectedApp =
     apps?.find((a) => a.bundle_id === preferredApp) ??
+    // our own app saves straight into Photos, so it wins when installed
+    apps?.find((a) => a.bundle_id === COMPANION_BUNDLE) ??
     MEDIA_APPS.map((id) => apps?.find((a) => a.bundle_id === id)).find(Boolean) ??
     apps?.find((a) => a.visible_in_files) ??
     apps?.[0] ??
@@ -328,6 +337,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
     });
   }, [isImporting, percent, speedText, onBusyChange, t]);
 
+  const toPhotos = selectedApp?.bundle_id === COMPANION_BUNDLE;
+
   const start = async () => {
     if (!udid || !selectedApp || items.length === 0 || isImporting) return;
     cancelledRef.current = false;
@@ -353,12 +364,17 @@ export const ImportView: React.FC<ImportViewProps> = ({
     }, 400);
 
     try {
-      const res = await invoke<ImportResult>("import_to_iphone", {
-        udid,
-        bundleId: selectedApp.bundle_id,
-        folder: folderName,
-        paths: items.map((i) => i.path),
-      });
+      const paths = items.map((i) => i.path);
+      const res = toPhotos
+        ? await invoke<{ imported: unknown[]; failed: unknown[] }>("companion_import", { udid, paths }).then(
+            (r): ImportResult => ({ copied: r.imported.length, folder: "", photos: true, failed: r.failed.length }),
+          )
+        : await invoke<ImportResult>("import_to_iphone", {
+            udid,
+            bundleId: selectedApp.bundle_id,
+            folder: folderName,
+            paths,
+          });
       setResult(res);
       setItems([]);
       setFolderName(defaultFolderName());
@@ -366,7 +382,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
       if (!cancelledRef.current && String(e) !== "cancelled") {
         setError(String(e));
         // the phone refused the app folder: show how to fix it right away
-        if (!String(e).includes("joy yetmaydi")) setHelpOpen(true);
+        if (!toPhotos && !String(e).includes("joy yetmaydi")) setHelpOpen(true);
       }
     } finally {
       clearInterval(timer);
@@ -388,7 +404,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
     !!selectedApp &&
     items.length > 0 &&
     !isImporting &&
-    folderName.trim().length > 0;
+    (toPhotos || folderName.trim().length > 0);
 
   return (
     <>
@@ -601,6 +617,9 @@ export const ImportView: React.FC<ImportViewProps> = ({
             </div>
           </section>
 
+          {toPhotos ? (
+            <p className="text-[12px] text-[var(--ws-label-2)] leading-snug">{t("photosHint")}</p>
+          ) : (
           <section>
             <div className="ws-section-title">{t("folderName")}</div>
             <div className="ws-group">
@@ -615,6 +634,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
               </div>
             </div>
           </section>
+          )}
 
           {isImporting ? (
             <section className="ws-group p-4 space-y-2.5">
@@ -656,7 +676,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
                 ) : result ? (
                   <span className="inline-flex items-center gap-1.5 text-[var(--ws-green)]">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    {t("sent", { n: result.copied })}
+                    {result.photos ? t("photosSent", { n: result.copied }) : t("sent", { n: result.copied })}
+                    {!!result.failed && ` · ${t("photosFailed", { n: result.failed })}`}
                   </span>
                 ) : (
                   t("noDelete")
@@ -672,7 +693,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
             </div>
           )}
 
-          {result && selectedApp && (
+          {result && selectedApp && !result.photos && (
             <section className="ws-group p-4">
               <div className="text-[13px] font-medium text-white mb-2">
                 {t("saveToPhotos")}

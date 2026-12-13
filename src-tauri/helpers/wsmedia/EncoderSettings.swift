@@ -38,10 +38,15 @@ enum EncoderSettings {
 
     static func video(_ plan: EncodePlan) -> [String: Any] {
         var compression: [String: Any] = [
-            AVVideoAverageBitRateKey: plan.bitrate,
             AVVideoExpectedSourceFrameRateKey: plan.fps.rounded(),
             AVVideoMaxKeyFrameIntervalKey: max(1, Int((plan.fps * keyframeSeconds).rounded()))
         ]
+        if let quality = plan.quality {
+            // constant quality (Apple Silicon hardware encoder); the search picked the value
+            compression[AVVideoQualityKey] = quality
+        } else {
+            compression[AVVideoAverageBitRateKey] = plan.bitrate
+        }
         if plan.codec == .h264 {
             compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
             compression[AVVideoH264EntropyModeKey] = AVVideoH264EntropyModeCABAC
@@ -122,16 +127,14 @@ enum EncoderSettings {
         return composition
     }
 
-    private static let carriedMetadata: Set<AVMetadataIdentifier> = [
-        .quickTimeMetadataCreationDate, .quickTimeMetadataLocationISO6709,
-        .quickTimeMetadataMake, .quickTimeMetadataModel,
-        .commonIdentifierCreationDate, .quickTimeUserDataCreationDate, .quickTimeUserDataLocationISO6709
+    /// Keys that would describe the old file wrongly after re-encoding.
+    private static let droppedMetadata: Set<AVMetadataIdentifier> = [
+        AVMetadataIdentifier(rawValue: "mdta/com.apple.quicktime.full-frame-rate-playback-intent")
     ]
 
-    /// Creation date, location and camera make/model from the source. For MP4 output AVAssetWriter
-    /// stores the date as `udta/date` and the location as the 3GPP `udta/loci` atom; make/model
-    /// have no MP4 equivalent and are dropped by the writer.
+    /// Everything the source carries (date, location, make/model, software…). The output is a
+    /// QuickTime .mov, so the Apple keys survive as they are.
     static func metadata(from items: [AVMetadataItem]) -> [AVMetadataItem] {
-        items.filter { $0.identifier.map(carriedMetadata.contains) == true }
+        items.filter { item in item.identifier.map { !droppedMetadata.contains($0) } ?? true }
     }
 }

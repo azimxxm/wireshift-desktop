@@ -31,6 +31,9 @@ pub struct MediaCatalogSummary {
     pub items: Vec<MediaItem>,
 }
 
+/// device path -> Photos collection tags
+pub type PhotoTags = std::collections::HashMap<String, Vec<&'static str>>;
+
 impl MediaCatalogSummary {
     /// Splits off files in iPhone's "Recently Deleted" (and their .AAE/Live sidecars);
     /// totals are recounted for what is left.
@@ -63,6 +66,33 @@ impl MediaCatalogSummary {
         }
         s.items = keep;
         (s, out)
+    }
+
+    /// Catalog without "Recently Deleted" files, plus the Photos collection tags per path
+    /// (selfie, portrait, cinematic…); both come from one copy of the Photos DB, best-effort
+    pub async fn fetch_visible_tagged(udid: &str) -> Result<(Self, Vec<MediaItem>, PhotoTags), String> {
+        let catalog = FileExporter::fetch_media_catalog(udid).await?;
+        let (trashed, tags) = match super::photos_db::fetch(udid).await {
+            Ok(db) => tokio::task::spawn_blocking(move || {
+                let trashed = super::photos_db::trashed_paths(&db).unwrap_or_else(|e| {
+                    tracing::warn!("trashed list unavailable: {}", e);
+                    Default::default()
+                });
+                let tags = super::photos_db::tags(&db).unwrap_or_else(|e| {
+                    tracing::warn!("photo tags unavailable: {}", e);
+                    Default::default()
+                });
+                (trashed, tags)
+            })
+            .await
+            .map_err(|e| e.to_string())?,
+            Err(e) => {
+                tracing::warn!("photos db unavailable: {}", e);
+                Default::default()
+            }
+        };
+        let (catalog, trashed) = catalog.split_trashed(&trashed);
+        Ok((catalog, trashed, tags))
     }
 
     /// Catalog without "Recently Deleted" files; the Photos DB read is best-effort

@@ -29,6 +29,7 @@ final class TranscodeJob: @unchecked Sendable {
     private var currentState = State.running
     private var openTracks = 0
     private var videoSeconds = 0.0
+    fileprivate(set) var sessionStart = CMTime.zero
     private static let maxRunningProgress = 0.99
 
     private init(reader: AVAssetReader, writer: AVAssetWriter, video: Endpoint, audio: Endpoint?, duration: Double) {
@@ -39,10 +40,13 @@ final class TranscodeJob: @unchecked Sendable {
         self.duration = duration
     }
 
-    static func make(source: MediaSource, plan: EncodePlan, output: URL) throws -> TranscodeJob {
+    /// `range`: only that part (quality-check samples); `withAudio`: false for samples.
+    static func make(
+        source: MediaSource, plan: EncodePlan, output: URL, range part: CMTimeRange? = nil, withAudio: Bool = true
+    ) throws -> TranscodeJob {
         let reader = try AVAssetReader(asset: source.asset)
-        let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
-        let range = CMTimeRange(start: .zero, end: source.video.timeRange.end)
+        let writer = try AVAssetWriter(outputURL: output, fileType: output.pathExtension.lowercased() == "mp4" ? .mp4 : .mov)
+        let range = part ?? CMTimeRange(start: .zero, end: source.video.timeRange.end)
         reader.timeRange = range
 
         let videoOutput = AVAssetReaderVideoCompositionOutput(
@@ -54,7 +58,15 @@ final class TranscodeJob: @unchecked Sendable {
         )
         videoOutput.videoComposition = EncoderSettings.composition(source: source, plan: plan, range: range)
         videoOutput.alwaysCopiesSampleData = false
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: EncoderSettings.video(plan))
+        var settings = EncoderSettings.video(plan)
+        if plan.quality != nil, !writer.canApply(outputSettings: settings, forMediaType: .video) {
+            // older Macs: no constant-quality mode, fall back to the planned bitrate
+            Log.info("encoder has no quality mode - using \(plan.bitrate / 1000) kbps")
+            var fallback = plan
+            fallback.quality = nil
+            settings = EncoderSettings.video(fallback)
+        }
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         videoInput.expectsMediaDataInRealTime = false
         guard reader.canAdd(videoOutput), writer.canAdd(videoInput) else {
             throw ToolError(code: "encode_failed", message: "The video encoder rejected these settings.")
@@ -62,19 +74,32 @@ final class TranscodeJob: @unchecked Sendable {
         reader.add(videoOutput)
         writer.add(videoInput)
 
-        let audio = attachAudio(source.audio, reader: reader, writer: writer)
+        let audio = withAudio ? attachAudio(source.audio, reader: reader, writer: writer) : nil
         writer.shouldOptimizeForNetworkUse = true
         writer.metadata = EncoderSettings.metadata(from: source.metadata)
         let video = Endpoint(output: videoOutput, input: videoInput)
         let seconds = range.duration.seconds
-        return TranscodeJob(reader: reader, writer: writer, video: video, audio: audio, duration: seconds)
+        let job = TranscodeJob(reader: reader, writer: writer, video: video, audio: audio, duration: seconds)
+        job.sessionStart = range.start
+        return job
     }
 
-    /// AAC 128 kbps; audio that can't be converted is dropped with a log line instead of failing the job.
+    /// Audio is copied as it is (no quality loss, keeps all channels). If the container can't take
+    /// it, AAC 128 kbps; audio that can't be converted is dropped with a log line instead of failing.
     private static func attachAudio(
         _ audio: AudioTrackInfo?, reader: AVAssetReader, writer: AVAssetWriter
     ) -> Endpoint? {
         guard let audio else { return nil }
+        if let format = (audio.track.formatDescriptions as? [CMFormatDescription])?.first {
+            let output = AVAssetReaderTrackOutput(track: audio.track, outputSettings: nil)
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: format)
+            input.expectsMediaDataInRealTime = false
+            if reader.canAdd(output), writer.canAdd(input) {
+                reader.add(output)
+                writer.add(input)
+                return Endpoint(output: output, input: input)
+            }
+        }
         let format = EncoderSettings.audioFormat(for: audio)
         let output = AVAssetReaderTrackOutput(
             track: audio.track, outputSettings: EncoderSettings.audioPCM(rate: format.rate, channels: format.channels)
@@ -112,7 +137,7 @@ final class TranscodeJob: @unchecked Sendable {
             writer.cancelWriting()
             throw ToolError(code: "encode_failed", message: "Cannot read the source: \(Self.describe(reader.error))")
         }
-        writer.startSession(atSourceTime: .zero)
+        writer.startSession(atSourceTime: sessionStart)
         lock.withLock { openTracks = audio == nil ? 1 : 2 }
         pump(.video)
         if audio != nil { pump(.audio) }
@@ -147,7 +172,7 @@ final class TranscodeJob: @unchecked Sendable {
                 return
             }
             if track == .video {
-                let seconds = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                let seconds = CMSampleBufferGetPresentationTimeStamp(sample).seconds - sessionStart.seconds
                 lock.withLock { videoSeconds = max(videoSeconds, seconds) }
             }
             guard endpoint.input.append(sample) else {

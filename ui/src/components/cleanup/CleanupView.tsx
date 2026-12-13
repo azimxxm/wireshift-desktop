@@ -31,6 +31,7 @@ import { estimatedSaving, formatDuration, heaviness, resolutionLabel } from "./m
 import { PageHeader } from "../PageHeader";
 import { QuickLook } from "../QuickLook";
 import { DeleteDialog } from "../DeleteDialog";
+import { CompressDialog, CompressTarget } from "./CompressDialog";
 import { MediaItem } from "../../types";
 import { Exclusions } from "../../hooks/useExclusions";
 import { formatBytes, formatShortDate } from "../../utils/format";
@@ -348,7 +349,6 @@ interface Props {
   deviceName?: string;
   destinationDir: string;
   exclusions: Exclusions;
-  onCompress?: (paths: string[]) => void;
   /** Vision distance threshold from Settings */
   similar: number;
   onSimilarChange: (value: number) => void;
@@ -371,7 +371,6 @@ export const CleanupView: React.FC<Props> = ({
   deviceName,
   destinationDir,
   exclusions,
-  onCompress,
   similar,
   onSimilarChange,
   onSaveToMac,
@@ -511,7 +510,6 @@ export const CleanupView: React.FC<Props> = ({
         udid={udid}
         destinationDir={destinationDir}
         exclusions={exclusions}
-        onCompress={onCompress}
         onBack={() => setOpen(null)}
         onPhoneChanged={dropDeleted}
         onSaveToMac={onSaveToMac}
@@ -794,7 +792,6 @@ const ReviewView: React.FC<{
   udid: string;
   destinationDir: string;
   exclusions: Exclusions;
-  onCompress?: (paths: string[]) => void;
   onBack: () => void;
   /** files just deleted on the phone: drop them from the list, no rescan */
   onPhoneChanged: (deleted: string[]) => void;
@@ -808,7 +805,6 @@ const ReviewView: React.FC<{
   udid,
   destinationDir,
   exclusions,
-  onCompress,
   onBack,
   onPhoneChanged,
   onRefresh,
@@ -856,6 +852,7 @@ const ReviewView: React.FC<{
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [compressing, setCompressing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const items = useMemo(
@@ -906,7 +903,12 @@ const ReviewView: React.FC<{
     (s, p) => s + (files.get(p)?.size ?? 0),
     0,
   );
-  const canCompress = !!onCompress && COMPRESSIBLE.includes(category.id);
+  const canCompress = COMPRESSIBLE.includes(category.id);
+  // only videos can be re-encoded ("large" may also hold big photos)
+  const compressTargets: CompressTarget[] = selectedList
+    .map((p) => files.get(p))
+    .filter((f): f is FileInfo => f?.kind === "video")
+    .map((f) => ({ path: f.path, name: f.name, size: f.size }));
   // "Recently Deleted": only look and copy back; iOS removes them itself after 30 days
   const trash = category.id === "recently_deleted";
   const showSaving = COMPRESSIBLE.includes(category.id);
@@ -987,7 +989,7 @@ const ReviewView: React.FC<{
           >
             {selected.size ? t("selectNone") : t("selectAll")}
           </button>
-          {trash && onSaveToMac && (
+          {onSaveToMac && (
             <button
               className="ws-btn ws-btn-primary"
               disabled={!selected.size}
@@ -1017,8 +1019,8 @@ const ReviewView: React.FC<{
           {canCompress && (
             <button
               className="ws-btn"
-              disabled={!selected.size}
-              onClick={() => onCompress?.(selectedList)}
+              disabled={!compressTargets.length}
+              onClick={() => setCompressing(true)}
             >
               <Shrink className="w-3.5 h-3.5" />
               {t("compress")}
@@ -1102,6 +1104,21 @@ const ReviewView: React.FC<{
           onToggleSelect={toggle}
           onNavigate={setPreview}
           onClose={() => setPreview(null)}
+        />
+      )}
+
+      {compressing && (
+        <CompressDialog
+          targets={compressTargets}
+          udid={udid}
+          destinationDir={destinationDir}
+          onClose={() => setCompressing(false)}
+          onDeleted={(deleted, text) => {
+            setCompressing(false);
+            setSelected(new Set());
+            setMessage(text);
+            if (deleted.length) onPhoneChanged(deleted);
+          }}
         />
       )}
 

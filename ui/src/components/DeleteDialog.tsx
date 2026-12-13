@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, Laptop, RefreshCw, Smartphone } from "lucide-react";
 import { defineDict, useT } from "../i18n";
+import type { CompanionStatus } from "../types";
 
 const dict = defineDict({
   uz: {
@@ -19,9 +20,12 @@ const dict = defineDict({
     delete: "O'chirish",
     working: "O'chirilmoqda…",
     phoneBusy: "Telefon bilan ulanilmoqda, iPhone qulfini oching",
+    companionBusy: "iPhone'da «O'chirish»ga ruxsat bering",
     doneMac: "Savatga tashlandi: {n} ta",
     donePhone: "Telefondan o'chirildi: {n} ta",
     failed: "O'chmadi: {n} ta",
+    skip: "Qaytib so'rama — shu tanlov bilan darrov o'chirilsin",
+    askAgain: "Keyingi safar so'ra",
   },
   en: {
     title: "Delete {n} files",
@@ -37,9 +41,12 @@ const dict = defineDict({
     delete: "Delete",
     working: "Deleting…",
     phoneBusy: "Talking to the phone, unlock your iPhone",
+    companionBusy: "Tap «Delete» on the iPhone to allow it",
     doneMac: "Moved to Trash: {n}",
     donePhone: "Deleted from phone: {n}",
     failed: "Not deleted: {n}",
+    skip: "Don't ask again — delete right away with this choice",
+    askAgain: "Ask next time",
   },
   ru: {
     title: "Удалить файлы: {n}",
@@ -55,9 +62,12 @@ const dict = defineDict({
     delete: "Удалить",
     working: "Удаление…",
     phoneBusy: "Связь с телефоном, разблокируйте iPhone",
+    companionBusy: "Разрешите удаление на iPhone",
     doneMac: "В Корзине: {n}",
     donePhone: "Удалено с телефона: {n}",
     failed: "Не удалено: {n}",
+    skip: "Больше не спрашивать — удалять сразу с этим выбором",
+    askAgain: "Спрашивать снова",
   },
 });
 
@@ -78,6 +88,23 @@ interface Props {
   onDone: (outcome: DeleteOutcome) => void;
 }
 
+const CHOICE_KEY = "ws.delete.choice";
+const SKIP_KEY = "ws.delete.skip";
+interface Choice {
+  mac: boolean;
+  phone: boolean;
+}
+/** last choice; the phone is the default because the Mac copy is usually cleaned up separately */
+const loadChoice = (): Choice => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? "null");
+    if (saved && typeof saved.phone === "boolean") return saved;
+  } catch {
+    /* broken value: use the default */
+  }
+  return { mac: false, phone: true };
+};
+
 /** Confirm sheet: delete the Mac copy (to Trash), the phone original, or both */
 export const DeleteDialog: React.FC<Props> = ({
   paths,
@@ -91,10 +118,23 @@ export const DeleteDialog: React.FC<Props> = ({
   const t = useT(dict);
   const savedCount = paths.filter((p) => savedPaths.has(p)).length;
   const notSaved = paths.length - savedCount;
-  const [mac, setMac] = useState(savedCount > 0);
-  const [phone, setPhone] = useState(false);
+  const [initial] = useState(loadChoice);
+  const [mac, setMac] = useState(initial.mac && savedCount > 0);
+  const [phone, setPhone] = useState(initial.phone && !!udid);
+  const [skip, setSkip] = useState(() => localStorage.getItem(SKIP_KEY) === "1");
+  // "don't ask again" was chosen before: start deleting as soon as the sheet opens
+  const [auto] = useState(() => localStorage.getItem(SKIP_KEY) === "1");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // the companion app deletes through Photos: the phone asks once, no unlock dance
+  const [companion, setCompanion] = useState(false);
+
+  useEffect(() => {
+    if (!udid) return;
+    invoke<CompanionStatus | null>("companion_status", { udid })
+      .then((s) => setCompanion(s?.photos === "authorized"))
+      .catch(() => setCompanion(false));
+  }, [udid]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -108,6 +148,9 @@ export const DeleteDialog: React.FC<Props> = ({
   }, [busy, onClose]);
 
   const run = async () => {
+    localStorage.setItem(CHOICE_KEY, JSON.stringify({ mac, phone }));
+    if (skip) localStorage.setItem(SKIP_KEY, "1");
+    else localStorage.removeItem(SKIP_KEY);
     setBusy(true);
     setError(null);
     const parts: string[] = [];
@@ -150,6 +193,20 @@ export const DeleteDialog: React.FC<Props> = ({
   };
 
   const nothing = !(mac && savedCount > 0) && !phone;
+
+  const started = React.useRef(false);
+  useEffect(() => {
+    if (!auto || started.current) return;
+    started.current = true;
+    if (nothing) {
+      // the saved choice does not fit these files (e.g. no phone): ask this time
+      localStorage.removeItem(SKIP_KEY);
+      setSkip(false);
+      return;
+    }
+    run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div
@@ -199,6 +256,28 @@ export const DeleteDialog: React.FC<Props> = ({
           </div>
         )}
 
+        <label className="mt-3 flex items-center gap-2 text-[12px] text-[var(--ws-label-2)] cursor-default">
+          <input
+            type="checkbox"
+            className="w-3.5 h-3.5"
+            checked={skip}
+            disabled={busy}
+            onChange={(e) => setSkip(e.target.checked)}
+          />
+          {t("skip")}
+        </label>
+        {auto && skip && (
+          <button
+            className="mt-1 text-[11px] text-[var(--ws-accent,#0a84ff)] hover:underline"
+            onClick={() => {
+              localStorage.removeItem(SKIP_KEY);
+              setSkip(false);
+            }}
+          >
+            {t("askAgain")}
+          </button>
+        )}
+
         {error && (
           <p className="mt-3 text-[12px] text-[var(--ws-red,#ff453a)]">
             {error}
@@ -209,7 +288,7 @@ export const DeleteDialog: React.FC<Props> = ({
           {busy && (
             <span className="mr-auto inline-flex items-center gap-1.5 text-[12px] text-[var(--ws-label-2)]">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              {phone ? t("phoneBusy") : t("working")}
+              {phone ? t(companion ? "companionBusy" : "phoneBusy") : t("working")}
             </span>
           )}
           <button

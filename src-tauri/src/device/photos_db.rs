@@ -142,6 +142,148 @@ pub fn trashed_paths(db: &Path) -> Result<std::collections::HashSet<String>, Str
     Ok(rows.filter_map(Result::ok).collect())
 }
 
+/// Photos localIdentifier UUIDs (ZUUID) for these device paths ("/DCIM/105APPLE/IMG_1.MOV")
+pub fn uuids(db: &Path, paths: &[String]) -> Result<std::collections::HashMap<String, String>, String> {
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("Photos bazasi ochilmadi: {}", e))?;
+    let wanted: HashSet<&str> = paths.iter().map(String::as_str).collect();
+    let mut stmt = conn
+        .prepare("SELECT ZDIRECTORY, ZFILENAME, ZUUID FROM ZASSET WHERE ZUUID IS NOT NULL AND ZDIRECTORY IS NOT NULL AND ZFILENAME IS NOT NULL")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| Ok((catalog_path(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?), r.get::<_, String>(2)?)))
+        .map_err(|e| e.to_string())?;
+    Ok(rows.flatten().filter(|(path, _)| wanted.contains(path.as_str())).collect())
+}
+
+/// Copied database for this phone, fetched again when it is missing
+pub async fn cached_or_fetch(udid: &str) -> Result<PathBuf, String> {
+    let main = cache_dir(udid).join(DB_FILES[0]);
+    if tokio::fs::metadata(&main).await.map(|m| m.len() > 0).unwrap_or(false) {
+        return Ok(main);
+    }
+    fetch(udid).await
+}
+
+/// "Recently saved / edited / shared" look this far back, like the Photos app
+const RECENT_SECS: f64 = 30.0 * 86_400.0;
+const CAMERA_BUNDLE: &str = "com.apple.camera";
+const PRORES_CODECS: [&str; 6] = ["apcn", "apch", "apcs", "apco", "ap4h", "ap4x"];
+
+/// Raw Photos.sqlite values that decide which Photos collections an asset belongs to
+#[derive(Debug, Default)]
+struct TagRow {
+    is_video: bool,
+    subtype: i64,
+    depth: i64,
+    front_camera: bool,
+    screenshot: bool,
+    favorite: bool,
+    hidden: bool,
+    duplicate: bool,
+    codec: String,
+    imported_by: String,
+    /// Unix seconds; 0 = never
+    added: f64,
+    edited: f64,
+    shared: f64,
+}
+
+/// Names match the collections in iOS Photos > Collections (Media Types, Utilities).
+/// Column values were checked against a real iOS library; slo-mo and time-lapse subtypes
+/// (101, 102) are the documented ones, that library had none to confirm.
+fn classify(row: &TagRow, now: f64) -> Vec<&'static str> {
+    let recent = |when: f64| when > 0.0 && now - when <= RECENT_SECS;
+    let checks = [
+        ("selfie", row.front_camera),
+        ("live", !row.is_video && row.subtype == 2),
+        ("portrait", !row.is_video && row.depth == 1),
+        ("panorama", !row.is_video && row.subtype == 1),
+        ("cinematic", row.is_video && row.depth == 2),
+        ("slomo", row.is_video && row.subtype == 101),
+        ("timelapse", row.is_video && row.subtype == 102),
+        ("screenshot", row.screenshot),
+        ("prores", row.is_video && PRORES_CODECS.contains(&row.codec.as_str())),
+        ("favorite", row.favorite),
+        ("hidden", row.hidden),
+        ("duplicate", row.duplicate),
+        ("saved", recent(row.added) && !row.imported_by.is_empty() && row.imported_by != CAMERA_BUNDLE),
+        ("edited", recent(row.edited)),
+        ("shared", recent(row.shared)),
+    ];
+    checks.into_iter().filter(|(_, on)| *on).map(|(tag, _)| tag).collect()
+}
+
+/// Photos collection tags per device path; assets without any tag are left out.
+pub fn tags(db: &Path) -> Result<std::collections::HashMap<String, Vec<&'static str>>, String> {
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("Photos bazasi ochilmadi: {}", e))?;
+    let a = columns(&conn, "ZASSET");
+    let b = columns(&conn, "ZADDITIONALASSETATTRIBUTES");
+    let e = columns(&conn, "ZEXTENDEDATTRIBUTES");
+    let join_b = b.contains("ZASSET");
+    let join_e = e.contains("ZASSET");
+    let or_null = |joined: bool, cols: &HashSet<String>, alias: &str, name: &str| {
+        if joined { col(cols, alias, name) } else { "NULL".to_string() }
+    };
+    let sql = format!(
+        "SELECT a.ZDIRECTORY, a.ZFILENAME, a.ZKIND, {sub}, {depth}, {front}, {shot}, {fav}, {hid},
+                COALESCE({dup_meta}, {dup_look}), {codec}, {by}, {added}, {edited}, {shared}
+         FROM ZASSET a {jb} {je}
+         WHERE a.ZDIRECTORY IS NOT NULL AND a.ZFILENAME IS NOT NULL {trashed}",
+        sub = col(&a, "a", "ZKINDSUBTYPE"),
+        depth = col(&a, "a", "ZDEPTHTYPE"),
+        front = col(&a, "a", "ZDERIVEDCAMERACAPTUREDEVICE"),
+        shot = col(&a, "a", "ZISDETECTEDSCREENSHOT"),
+        fav = col(&a, "a", "ZFAVORITE"),
+        hid = col(&a, "a", "ZHIDDEN"),
+        dup_meta = col(&a, "a", "ZDUPLICATEMETADATAMATCHINGALBUM"),
+        dup_look = col(&a, "a", "ZDUPLICATEPERCEPTUALMATCHINGALBUM"),
+        codec = or_null(join_e, &e, "e", "ZCODEC"),
+        by = or_null(join_b, &b, "b", "ZIMPORTEDBYBUNDLEIDENTIFIER"),
+        added = col(&a, "a", "ZADDEDDATE"),
+        edited = col(&a, "a", "ZADJUSTMENTTIMESTAMP"),
+        shared = col(&a, "a", "ZLASTSHAREDDATE"),
+        jb = if join_b { "LEFT JOIN ZADDITIONALASSETATTRIBUTES b ON b.ZASSET = a.Z_PK" } else { "" },
+        je = if join_e { "LEFT JOIN ZEXTENDEDATTRIBUTES e ON e.ZASSET = a.Z_PK" } else { "" },
+        trashed = if a.contains("ZTRASHEDSTATE") { "AND a.ZTRASHEDSTATE = 0" } else { "" },
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let int = |r: &rusqlite::Row, i: usize| r.get::<_, Option<i64>>(i).map(|v| v.unwrap_or(0));
+    let date = |r: &rusqlite::Row, i: usize| {
+        r.get::<_, Option<f64>>(i).map(|v| v.map(|d| d + CORE_DATA_EPOCH).unwrap_or(0.0))
+    };
+    let text = |r: &rusqlite::Row, i: usize| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
+    let mut stmt = conn.prepare(&sql).map_err(|e| format!("Rasmlar bazasi so'rovi xato: {}", e))?;
+    let rows = stmt
+        .query_map([], |r| {
+            let subtype = int(r, 3)?;
+            let row = TagRow {
+                is_video: int(r, 2)? == 1,
+                subtype,
+                depth: int(r, 4)?,
+                front_camera: int(r, 5)? == 1,
+                // only real screenshots, like the Photos "Screenshots" album; ZISDETECTEDSCREENSHOT
+                // is a guess that also flags screen recordings and photos of a screen
+                screenshot: subtype == 10,
+                favorite: int(r, 7)? == 1,
+                hidden: int(r, 8)? == 1,
+                duplicate: r.get::<_, Option<i64>>(9)?.is_some(),
+                codec: text(r, 10)?,
+                imported_by: text(r, 11)?,
+                added: date(r, 12)?,
+                edited: date(r, 13)?,
+                shared: date(r, 14)?,
+            };
+            Ok((catalog_path(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?), classify(&row, now)))
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rows.flatten().filter(|(_, tags)| !tags.is_empty()).collect())
+}
+
 /// Read every visible (not trashed) asset from a copied database
 pub fn read(db: &Path) -> Result<Vec<AssetMeta>, String> {
     let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
@@ -232,6 +374,23 @@ pub fn read(db: &Path) -> Result<Vec<AssetMeta>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classifies_like_the_photos_collections() {
+        let now = 1_800_000_000.0;
+        let cinematic = TagRow { is_video: true, depth: 2, codec: "hvc1".into(), ..Default::default() };
+        assert_eq!(classify(&cinematic, now), vec!["cinematic"]);
+        let prores = TagRow { is_video: true, codec: "apcn".into(), favorite: true, ..Default::default() };
+        assert_eq!(classify(&prores, now), vec!["prores", "favorite"]);
+        let selfie = TagRow { front_camera: true, depth: 1, subtype: 2, ..Default::default() };
+        assert_eq!(classify(&selfie, now), vec!["selfie", "live", "portrait"]);
+        let from_telegram = TagRow { added: now - 86_400.0, imported_by: "ph.telegra.Telegraph".into(), ..Default::default() };
+        assert_eq!(classify(&from_telegram, now), vec!["saved"]);
+        let shot_today = TagRow { added: now - 60.0, imported_by: CAMERA_BUNDLE.into(), ..Default::default() };
+        assert!(classify(&shot_today, now).is_empty());
+        let old_edit = TagRow { edited: now - 90.0 * 86_400.0, ..Default::default() };
+        assert!(classify(&old_edit, now).is_empty());
+    }
 
     #[test]
     fn builds_catalog_paths() {

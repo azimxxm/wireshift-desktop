@@ -34,6 +34,8 @@ pub struct LocalItem {
 pub struct ImportResult {
     pub copied: usize,
     pub folder: String,
+    /// where each file landed, relative to the app's Documents ("Inbox/IMG_1.MOV")
+    pub remote_paths: Vec<String>,
 }
 
 static PROGRESS: Mutex<ImportProgress> = Mutex::new(ImportProgress {
@@ -111,6 +113,7 @@ fn copy_all(udid: &str, bundle_id: &str, folder: &str, files: &[(PathBuf, u64)])
     writer.make_dir(&remote_dir)?;
 
     let mut copied = 0;
+    let mut remote_paths = Vec::with_capacity(files.len());
     for (local, _) in files {
         if CANCEL.load(Ordering::SeqCst) {
             return Err("cancelled".into());
@@ -124,10 +127,11 @@ fn copy_all(udid: &str, bundle_id: &str, folder: &str, files: &[(PathBuf, u64)])
             !CANCEL.load(Ordering::SeqCst)
         })?;
         copied += 1;
+        remote_paths.push(remote.trim_start_matches("/Documents/").to_string());
         set_progress(|p| p.done_files = copied);
     }
     tracing::info!("imported {} files into {} ({})", copied, remote_dir, bundle_id);
-    Ok(ImportResult { copied, folder: folder.to_string() })
+    Ok(ImportResult { copied, folder: folder.to_string(), remote_paths })
 }
 
 fn set_progress(f: impl FnOnce(&mut ImportProgress)) {

@@ -114,6 +114,8 @@ export interface MediaCatalogSummary {
   items: MediaItem[];
   /** files in iPhone's "Recently Deleted" (kept out of items, gallery and exports) */
   trashed?: MediaItem[];
+  /** device path -> iOS Photos collections it belongs to ("selfie", "cinematic"…) */
+  tags?: Record<string, string[]>;
 }
 
 /** iPhone app that accepts files from the Mac (house_arrest Documents) */
@@ -144,7 +146,21 @@ export interface ImportProgress {
 export interface ImportResult {
   copied: number;
   folder: string;
+  /** saved straight into Photos by the companion app (no Files step) */
+  photos?: boolean;
+  failed?: number;
 }
+
+/** WireShift companion app on the iPhone (ios/WireShiftCompanion), reached over USB */
+export interface CompanionStatus {
+  version: string;
+  /** authorized | limited | denied | not_determined */
+  photos: string;
+  /** unix seconds when the free signing runs out */
+  expires: number | null;
+}
+
+export const COMPANION_BUNDLE = "uz.azimjondev.wireshift.companion";
 
 /* ---------- Wi-Fi transfer ---------- */
 
@@ -315,4 +331,29 @@ export interface MacPicked {
   is_dir: boolean;
   size: number;
   files: number;
+}
+
+/** one video after `compress_videos` (src-tauri/src/device/compressor.rs) */
+export interface CompressItem {
+  path: string;
+  /** compressed file on the Mac, only when status is "done" */
+  output: string | null;
+  /** the original copied to the Mac, for the before/after preview */
+  original: string | null;
+  /** VMAF of the quality-check samples, 95+ looks the same as the original */
+  vmaf?: number | null;
+  /** why it was left alone: slomo | cinematic | no_saving */
+  reason?: string | null;
+  old_size: number;
+  new_size: number;
+  status: "done" | "skipped" | "failed";
+  error: string | null;
+}
+
+export interface CompressProgress {
+  path: string;
+  index: number;
+  total: number;
+  stage: "copy" | "encode";
+  fraction: number;
 }
