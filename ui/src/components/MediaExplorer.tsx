@@ -20,6 +20,7 @@ import {
   Image as ImageIcon,
   CheckCircle2,
   FolderOpen,
+  Trash2,
 } from "lucide-react";
 import { MediaCatalogSummary, MediaItem } from "../types";
 import { PageHeader } from "./PageHeader";
@@ -32,6 +33,12 @@ import { DeleteDialog, DeleteOutcome } from "./DeleteDialog";
 const dict = defineDict({
   uz: {
     all: "Barchasi", videos: "Videolar", photos: "Rasmlar", other: "Boshqa",
+    collection: "Turi: barchasi", mediaTypes: "Media turlari", utilities: "Foydali",
+    c_selfie: "Selfi", c_live: "Live Photos", c_portrait: "Portret", c_panorama: "Panorama",
+    c_cinematic: "Kinematik", c_slomo: "Sekinlashtirilgan", c_timelapse: "Taymlaps",
+    c_screenshot: "Skrinshotlar", c_prores: "ProRes", c_favorite: "Sevimlilar", c_hidden: "Yashirin",
+    c_duplicate: "Dublikatlar", c_saved: "Yaqinda saqlangan", c_edited: "Yaqinda tahrirlangan",
+    c_shared: "Yaqinda ulashilgan",
     gallery: "Galereya", count: "{n} ta", search: "Qidirish", sort: "Saralash",
     newest: "Eng yangilari", oldest: "Eng eskilari", sizeDesc: "Eng kattalari", byName: "Nomi bo'yicha",
     grid: "Katakchalar", list: "Ro'yxat",
@@ -49,6 +56,12 @@ const dict = defineDict({
   },
   en: {
     all: "All", videos: "Videos", photos: "Photos", other: "Other",
+    collection: "Type: all", mediaTypes: "Media Types", utilities: "Utilities",
+    c_selfie: "Selfies", c_live: "Live Photos", c_portrait: "Portrait", c_panorama: "Panoramas",
+    c_cinematic: "Cinematic", c_slomo: "Slo-mo", c_timelapse: "Time-lapse",
+    c_screenshot: "Screenshots", c_prores: "ProRes", c_favorite: "Favorites", c_hidden: "Hidden",
+    c_duplicate: "Duplicates", c_saved: "Recently Saved", c_edited: "Recently Edited",
+    c_shared: "Recently Shared",
     gallery: "Gallery", count: "{n} items", search: "Search", sort: "Sort",
     newest: "Newest First", oldest: "Oldest First", sizeDesc: "Largest First", byName: "By Name",
     grid: "Grid", list: "List",
@@ -66,6 +79,12 @@ const dict = defineDict({
   },
   ru: {
     all: "Все", videos: "Видео", photos: "Фото", other: "Другое",
+    collection: "Тип: все", mediaTypes: "Типы медиафайлов", utilities: "Утилиты",
+    c_selfie: "Селфи", c_live: "Live Photos", c_portrait: "Портреты", c_panorama: "Панорамы",
+    c_cinematic: "Киноэффект", c_slomo: "Замедленные", c_timelapse: "Таймлапс",
+    c_screenshot: "Снимки экрана", c_prores: "ProRes", c_favorite: "Избранное", c_hidden: "Скрытые",
+    c_duplicate: "Дубликаты", c_saved: "Недавно сохранённые", c_edited: "Недавно изменённые",
+    c_shared: "Недавно отправленные",
     gallery: "Галерея", count: "{n} шт.", search: "Поиск", sort: "Сортировка",
     newest: "Сначала новые", oldest: "Сначала старые", sizeDesc: "Сначала крупные", byName: "По имени",
     grid: "Сетка", list: "Список",
@@ -84,6 +103,11 @@ const dict = defineDict({
 });
 
 type FilterTab = "video" | "photo" | "other" | "all";
+
+/** iOS Photos > Collections, in the same order (tags come from src-tauri/src/device/photos_db.rs) */
+const MEDIA_TYPES = ["selfie", "live", "portrait", "panorama", "cinematic", "slomo", "timelapse", "screenshot", "prores"] as const;
+const UTILITIES = ["favorite", "hidden", "duplicate", "saved", "edited", "shared"] as const;
+type Collection = (typeof MEDIA_TYPES)[number] | (typeof UTILITIES)[number];
 type SortKey = "newest" | "oldest" | "size-desc" | "name";
 
 interface MediaExplorerProps {
@@ -167,6 +191,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
 }) => {
   const t = useT(dict);
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
+  const [collection, setCollection] = useState<Collection | "">("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("newest");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
@@ -182,6 +207,8 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
   // Paths already on the Mac (same name + size), shown dimmed with a green check
   const [savedPaths, setSavedPaths] = useState<Set<string>>(new Set());
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // set when the delete was asked from the preview: only that file, not the selection
+  const [previewDelete, setPreviewDelete] = useState<string | null>(null);
   const [deleteMessage, setDeleteMessage] = useState<string | null>(null);
   // bumped after files go to the Trash so the saved marks are re-checked
   const [savedVersion, setSavedVersion] = useState(0);
@@ -208,6 +235,15 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
     return c;
   }, [catalog]);
 
+  // how many visible files each Photos collection has (empty ones are not offered)
+  const collectionCounts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const item of catalog?.items ?? []) {
+      for (const tag of catalog?.tags?.[item.path] ?? []) c[tag] = (c[tag] ?? 0) + 1;
+    }
+    return c;
+  }, [catalog]);
+
   const filteredItems = useMemo(() => {
     if (!catalog?.items) return [];
     const query = searchQuery.trim().toLowerCase();
@@ -221,6 +257,7 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
         return false;
       // AAE edit files are never shown; they are saved together with their photo
       if (item.kind === "sidecar") return false;
+      if (collection && !catalog.tags?.[item.path]?.includes(collection)) return false;
       if (!query) return true;
       return (
         item.name.toLowerCase().includes(query) ||
@@ -229,14 +266,16 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
       );
     });
     return list.sort(sorters[sortBy]);
-  }, [catalog, activeTab, searchQuery, sortBy]);
+  }, [catalog, activeTab, collection, searchQuery, sortBy]);
 
-  // Reset paging when the list changes
+  // Reset paging when the filter changes or a catalog first arrives; a background
+  // refresh of the same phone keeps the scroll position
+  const hasCatalog = !!catalog;
   useEffect(() => {
     setVisibleLimit(PAGE);
     setAnchorIndex(null);
     scrollRef.current?.scrollTo({ top: 0 });
-  }, [activeTab, searchQuery, sortBy, catalog]);
+  }, [activeTab, collection, searchQuery, sortBy, hasCatalog]);
 
   // Infinite scroll
   useEffect(() => {
@@ -389,7 +428,15 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
     onExportSelected(Array.from(selectedPaths));
   };
 
-  // Keyboard: ⌘A select all, Esc clear, Space preview, ⌘F search
+  const deleteTargets = previewDelete ? [previewDelete] : Array.from(selectedPaths);
+
+  // the previewed file was deleted and the list got shorter: stay on a real item
+  useEffect(() => {
+    if (previewIndex === null || previewIndex < filteredItems.length) return;
+    setPreviewIndex(filteredItems.length ? filteredItems.length - 1 : null);
+  }, [filteredItems.length, previewIndex]);
+
+  // Keyboard: ⌘A select all, Esc clear, Space preview, ⌫ delete, ⌘F search
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (previewIndex !== null) return;
@@ -408,6 +455,9 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
       if (e.metaKey && e.key === "a") {
         e.preventDefault();
         selectAllFiltered();
+      } else if ((e.key === "Backspace" || e.key === "Delete") && selectedPaths.size > 0 && !deleteOpen) {
+        e.preventDefault();
+        setDeleteOpen(true);
       } else if (e.key === "Escape") {
         setSelectedPaths(new Set());
       } else if (e.key === " " && filteredItems.length > 0) {
@@ -516,6 +566,31 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
             </button>
           ))}
         </div>
+        {Object.keys(collectionCounts).length > 0 && (
+          <select
+            className="ws-field text-[12px] max-w-[200px] mr-auto"
+            value={collection}
+            onChange={(e) => setCollection(e.target.value as Collection | "")}
+          >
+            <option value="">{t("collection")}</option>
+            {(
+              [
+                ["mediaTypes", MEDIA_TYPES],
+                ["utilities", UTILITIES],
+              ] as const
+            ).map(([group, ids]) => (
+              <optgroup key={group} label={t(group)}>
+                {ids
+                  .filter((id) => collectionCounts[id] || id === collection)
+                  .map((id) => (
+                    <option key={id} value={id}>
+                      {t(`c_${id}`)} · {collectionCounts[id] ?? 0}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
 
         <div className="flex items-center gap-3 min-w-0">
           {isExporting ? (
@@ -547,7 +622,12 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
               >
                 {t("cancel")}
               </button>
-              <button className="ws-btn" onClick={() => setDeleteOpen(true)}>
+              <button
+                className="ws-btn ws-btn-danger"
+                onClick={() => setDeleteOpen(true)}
+                title="⌫"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
                 {t("deleteBtn")}
               </button>
               <button
@@ -833,15 +913,20 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
               setVisibleLimit((v) => Math.min(v + PAGE, filteredItems.length));
           }}
           onClose={() => setPreviewIndex(null)}
+          onDelete={(path) => {
+            setPreviewDelete(path);
+            setDeleteOpen(true);
+          }}
+          paused={deleteOpen}
         />
       )}
 
       {deleteOpen && (
         <DeleteDialog
-          paths={Array.from(selectedPaths)}
+          paths={deleteTargets}
           sizes={Object.fromEntries(
             (catalog?.items ?? [])
-              .filter((i) => selectedPaths.has(i.path))
+              .filter((i) => deleteTargets.includes(i.path))
               .map((i) => [i.path, i.size_bytes]),
           )}
           savedPaths={savedPaths}
@@ -849,11 +934,13 @@ export const MediaExplorer: React.FC<MediaExplorerProps> = ({
           destinationDir={destinationDir}
           onClose={() => {
             setDeleteOpen(false);
+            setPreviewDelete(null);
             // cancelled or failed: the phone may still have deleted some files
             onRefreshCatalog();
           }}
           onDone={(r: DeleteOutcome) => {
             setDeleteOpen(false);
+            setPreviewDelete(null);
             setSelectedPaths(new Set());
             setDeleteMessage(r.message);
             if (r.trashed.length) setSavedVersion((v) => v + 1);

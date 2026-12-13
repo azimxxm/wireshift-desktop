@@ -26,6 +26,8 @@ enum CLI {
                 try JSONOutput.write(ProbeCommand.run(options))
             case .compress:
                 try JSONOutput.write(CompressCommand.run(options))
+            case .airdrop:
+                try JSONOutput.write(AirDropCommand.run(options))
             }
             return 0
         } catch let error as ToolError {

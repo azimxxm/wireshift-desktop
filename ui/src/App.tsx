@@ -20,19 +20,39 @@ import { ImportView, ImportBusyState } from "./components/ImportView";
 import { WifiView } from "./components/wifi/WifiView";
 import { MacLinkView } from "./components/maclink/MacLinkView";
 import { IncomingRequestSheet } from "./components/maclink/IncomingRequestSheet";
-import { formatSpeed, isRecvLive, isSendLive, useMacLink } from "./components/maclink/useMacLink";
+import {
+  formatSpeed,
+  isRecvLive,
+  isSendLive,
+  useMacLink,
+} from "./components/maclink/useMacLink";
 import {
   ConnectedDevice,
   SystemStatus,
   ExportProgress,
   MediaCatalogSummary,
   MediaItem,
+  CompanionStatus,
 } from "./types";
 import { useSettings } from "./hooks/useSettings";
 import { useExclusions } from "./hooks/useExclusions";
 import { CleanupView } from "./components/cleanup/CleanupView";
+import { CompanionSetup } from "./components/CompanionSetup";
 import { formatBytes, sidecarKey } from "./utils/format";
 import { defineDict, useT } from "./i18n";
+
+/** shortest gap between two automatic catalog reads (each one lists DCIM over USB) */
+const CATALOG_AUTO_REFRESH_MS = 10_000;
+const COMPANION_POLL_MS = 5_000;
+/** the reinstall sheet shows this many days before the free signing ends */
+const COMPANION_WARN_DAYS = 2;
+
+const sameCatalog = (a: MediaCatalogSummary, b: MediaCatalogSummary) =>
+  a.items.length === b.items.length &&
+  a.total_bytes === b.total_bytes &&
+  (a.trashed?.length ?? 0) === (b.trashed?.length ?? 0) &&
+  JSON.stringify(a.tags ?? {}) === JSON.stringify(b.tags ?? {}) &&
+  a.items.every((item, i) => item.path === b.items[i].path);
 
 const dict = defineDict({
   uz: {
@@ -40,7 +60,8 @@ const dict = defineDict({
     etaSec: "{s} s",
     pickFolder: "Fayllarni saqlash papkasini tanlang",
     exportError: "Eksport jarayonida xatolik yuz berdi: ",
-    noSpace: "Mac diskida joy yetmaydi. Yana {need} bo'shating yoki boshqa diskni tanlang",
+    noSpace:
+      "Mac diskida joy yetmaydi. Yana {need} bo'shating yoki boshqa diskni tanlang",
     copying: "Ko'chirilmoqda",
     toPeer: "{name}'ga",
     fromPeer: "{name}'dan",
@@ -50,7 +71,8 @@ const dict = defineDict({
     etaSec: "{s} s",
     pickFolder: "Choose a folder to save files",
     exportError: "An error occurred during export: ",
-    noSpace: "Not enough space on the Mac disk. Free {need} more or pick another disk",
+    noSpace:
+      "Not enough space on the Mac disk. Free {need} more or pick another disk",
     copying: "Copying",
     toPeer: "To {name}",
     fromPeer: "From {name}",
@@ -60,7 +82,8 @@ const dict = defineDict({
     etaSec: "{s} с",
     pickFolder: "Выберите папку для сохранения файлов",
     exportError: "Ошибка при экспорте: ",
-    noSpace: "На диске Mac не хватает места. Освободите ещё {need} или выберите другой диск",
+    noSpace:
+      "На диске Mac не хватает места. Освободите ещё {need} или выберите другой диск",
     copying: "Копирование",
     toPeer: "Для {name}",
     fromPeer: "От {name}",
@@ -96,6 +119,7 @@ export function App() {
   // Media catalog (everything in DCIM)
   const [catalog, setCatalog] = useState<MediaCatalogSummary | null>(null);
   const [isCatalogLoading, setIsCatalogLoading] = useState(false);
+  const lastCatalogLoad = useRef(0);
 
   // Export progress
   const [isExporting, setIsExporting] = useState(false);
@@ -189,10 +213,13 @@ export function App() {
     const id = udid || sourceDevice?.udid;
     if (!id) return;
     setIsCatalogLoading(true);
+    lastCatalogLoad.current = Date.now();
     try {
-      setCatalog(
-        await invoke<MediaCatalogSummary>("fetch_media_catalog", { udid: id }),
-      );
+      const next = await invoke<MediaCatalogSummary>("fetch_media_catalog", {
+        udid: id,
+      });
+      // same files as before: keep the old object so the gallery doesn't re-render
+      setCatalog((prev) => (prev && sameCatalog(prev, next) ? prev : next));
     } catch (err) {
       console.error("Failed to load media catalog:", err);
     } finally {
@@ -203,7 +230,9 @@ export function App() {
   // Export and gallery pages both need the catalog
   useEffect(() => {
     if (
-      (currentTab === "media" || currentTab === "transfer" || currentTab === "cable") &&
+      (currentTab === "media" ||
+        currentTab === "transfer" ||
+        currentTab === "cable") &&
       !catalog &&
       !isCatalogLoading &&
       sourceDevice?.is_trusted
@@ -211,6 +240,70 @@ export function App() {
       loadMediaCatalog(sourceDevice.udid);
     }
   }, [currentTab, sourceDevice?.udid, sourceDevice?.is_trusted]);
+
+  // The phone's library changes while it is plugged in (new shots, deletes), so reread the
+  // catalog when its free space changes or the window comes back to the front
+  const freeBytes = sourceDevice?.storage?.available_bytes;
+  const autoRefreshCatalog = () => {
+    const onCatalogPage = currentTab === "media" || currentTab === "transfer";
+    if (!onCatalogPage || !catalog || isCatalogLoading) return;
+    if (isExportingRef.current || isImportingRef.current) return;
+    if (Date.now() - lastCatalogLoad.current < CATALOG_AUTO_REFRESH_MS) return;
+    loadMediaCatalog();
+  };
+  const autoRefreshRef = useRef(autoRefreshCatalog);
+  autoRefreshRef.current = autoRefreshCatalog;
+  useEffect(() => {
+    autoRefreshRef.current();
+  }, [freeBytes, currentTab]);
+  useEffect(() => {
+    const onFocus = () => autoRefreshRef.current();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
+  // WireShift iPhone app: asked every few seconds so the phone shows "connected"
+  // and the sidebar shows when its free signing runs out
+  const [companion, setCompanion] = useState<CompanionStatus | null>(null);
+  // null = not known yet; false shows the install sheet once per session
+  const [companionInstalled, setCompanionInstalled] = useState<boolean | null>(null);
+  const [setup, setSetup] = useState<"install" | "reinstall" | null>(null);
+  const companionUdid = sourceDevice?.is_trusted ? sourceDevice.udid : undefined;
+  const checkInstalled = useCallback(() => {
+    if (!companionUdid) return;
+    invoke<boolean>("companion_installed", { udid: companionUdid })
+      .then(setCompanionInstalled)
+      .catch(() => setCompanionInstalled(null));
+  }, [companionUdid]);
+  useEffect(() => {
+    setCompanionInstalled(null);
+    checkInstalled();
+  }, [checkInstalled]);
+  // offer the install (or a reinstall when the free signing is about to run out) once per session
+  useEffect(() => {
+    if (!companionUdid || setup) return;
+    const key = `ws.companionAsked.${companionUdid}`;
+    if (sessionStorage.getItem(key)) return;
+    const daysLeft = companion?.expires != null ? (companion.expires - Date.now() / 1000) / 86_400 : null;
+    const want =
+      companionInstalled === false ? "install" : daysLeft !== null && daysLeft <= COMPANION_WARN_DAYS ? "reinstall" : null;
+    if (!want) return;
+    sessionStorage.setItem(key, "1");
+    setSetup(want);
+  }, [companionUdid, companionInstalled, companion, setup]);
+  useEffect(() => {
+    setCompanion(null);
+    if (!companionUdid) return;
+    const ask = () => {
+      if (isExportingRef.current || isImportingRef.current) return;
+      invoke<CompanionStatus | null>("companion_status", { udid: companionUdid })
+        .then(setCompanion)
+        .catch(() => setCompanion(null));
+    };
+    ask();
+    const timer = setInterval(ask, COMPANION_POLL_MS);
+    return () => clearInterval(timer);
+  }, [companionUdid]);
 
   // A different (or no) phone -> forget the old catalog
   useEffect(() => {
@@ -310,7 +403,8 @@ export function App() {
       const out = { all: 0, video: 0, photo: 0 };
       for (const i of items) {
         out.all += i.size_bytes;
-        if (i.kind === "video" || i.kind === "photo") out[i.kind] += i.size_bytes;
+        if (i.kind === "video" || i.kind === "photo")
+          out[i.kind] += i.size_bytes;
       }
       return out;
     };
@@ -332,7 +426,14 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [catalog, exportPath, settings.skipExisting, exclusions.excluded, isExporting, exportResult]);
+  }, [
+    catalog,
+    exportPath,
+    settings.skipExisting,
+    exclusions.excluded,
+    isExporting,
+    exportResult,
+  ]);
 
   const runExport = async (items: MediaItem[], keepAlbums: boolean) => {
     if (!sourceDevice || items.length === 0 || isExportingRef.current) return;
@@ -373,11 +474,15 @@ export function App() {
 
       const totalBytes = todo.reduce((acc, i) => acc + i.size_bytes, 0) || 1;
       // a full disk mid-copy leaves half-written files: refuse up front
-      const space = await invoke<DiskSpace>("disk_space", { path: targetDir }).catch(() => null);
+      const space = await invoke<DiskSpace>("disk_space", {
+        path: targetDir,
+      }).catch(() => null);
       if (space && space.free_bytes < totalBytes + DISK_RESERVE_BYTES) {
         alert(
           t("noSpace", {
-            need: formatBytes(totalBytes + DISK_RESERVE_BYTES - space.free_bytes),
+            need: formatBytes(
+              totalBytes + DISK_RESERVE_BYTES - space.free_bytes,
+            ),
           }),
         );
         return;
@@ -439,8 +544,7 @@ export function App() {
     } catch (err) {
       console.error("Export error:", err);
       // cancel also lands here; only report real failures
-      if (isExportingRef.current)
-        alert(t("exportError") + err);
+      if (isExportingRef.current) alert(t("exportError") + err);
     } finally {
       if (progressTimer) clearInterval(progressTimer);
       setIsExporting(false);
@@ -468,7 +572,10 @@ export function App() {
           : i.kind !== "sidecar",
     );
     // files marked "don't copy" on the Clean Up page are skipped in bulk exports
-    runExport(withSidecars(picked.filter((i) => !exclusions.excluded.has(i.path))), true);
+    runExport(
+      withSidecars(picked.filter((i) => !exclusions.excluded.has(i.path))),
+      true,
+    );
   };
 
   const handleExportSelectedMedia = async (paths: string[]) => {
@@ -483,7 +590,8 @@ export function App() {
   // copy files back out of iPhone's "Recently Deleted" (Clean Up card)
   const handleSaveTrashed = async (paths: string[]) => {
     const set = new Set(paths);
-    const items = (catalog?.trashed ?? []).filter((i) => set.has(i.path));
+    // any Clean Up category: normal files and Recently Deleted ones
+    const items = [...(catalog?.items ?? []), ...(catalog?.trashed ?? [])].filter((i) => set.has(i.path));
     await runExport(items, false);
   };
 
@@ -491,7 +599,13 @@ export function App() {
 
   /** What the sidebar progress card shows: export, then iPhone import, then Mac <-> Mac */
   const sidebarJob = (() => {
-    if (isExporting) return { progress, label: progressLabel, tab: "transfer" as TabId, cancel: handleCancelExport };
+    if (isExporting)
+      return {
+        progress,
+        label: progressLabel,
+        tab: "transfer" as TabId,
+        cancel: handleCancelExport,
+      };
     if (importBusy.active)
       return {
         progress: importBusy.progress,
@@ -505,12 +619,18 @@ export function App() {
     const sending = job === st.send;
     const pct = job.total > 0 ? Math.floor((job.done / job.total) * 100) : 0;
     const speed = sending ? mac.speeds.send : mac.speeds.recv;
-    const who = st.send && sending ? t("toPeer", { name: st.send.peer_name }) : t("fromPeer", { name: st.receive?.from_name ?? "Mac" });
+    const who =
+      st.send && sending
+        ? t("toPeer", { name: st.send.peer_name })
+        : t("fromPeer", { name: st.receive?.from_name ?? "Mac" });
     return {
       progress: pct,
       label: `${who} · ${pct}%${speed > 0 ? ` · ${formatSpeed(speed)}` : ""}`,
       tab: "mac" as TabId,
-      cancel: () => invoke(sending ? "maclink_cancel_send" : "maclink_cancel_receive").then(mac.refresh).catch(console.debug),
+      cancel: () =>
+        invoke(sending ? "maclink_cancel_send" : "maclink_cancel_receive")
+          .then(mac.refresh)
+          .catch(console.debug),
     };
   })();
 
@@ -530,7 +650,19 @@ export function App() {
         progressLabel={sidebarJob?.label ?? ""}
         onCancel={() => sidebarJob?.cancel()}
         progressTab={sidebarJob?.tab ?? "transfer"}
+        companion={companion}
+        companionInstalled={companionInstalled}
+        onCompanionClick={() => setSetup(companionInstalled && companion ? "reinstall" : "install")}
       />
+
+      {setup && companionUdid && (
+        <CompanionSetup
+          udid={companionUdid}
+          reinstall={setup === "reinstall"}
+          onClose={() => setSetup(null)}
+          onInstalled={checkInstalled}
+        />
+      )}
 
       <main className="ws-main flex-1 min-w-0 flex flex-col">
         {currentTab === "transfer" && (
@@ -587,7 +719,13 @@ export function App() {
         {currentTab === "wifi" && <WifiView exportPath={exportPath} />}
 
         {/* mounted only while visible, for the same Finder-drop reason as WifiView */}
-        {currentTab === "mac" && <MacLinkView status={mac.status} speeds={mac.speeds} refresh={mac.refresh} />}
+        {currentTab === "mac" && (
+          <MacLinkView
+            status={mac.status}
+            speeds={mac.speeds}
+            refresh={mac.refresh}
+          />
+        )}
 
         {currentTab === "media" && (
           <MediaExplorer
@@ -609,7 +747,10 @@ export function App() {
         )}
 
         {currentTab === "files" && (
-          <AppFilesView udid={sourceDevice?.is_trusted ? sourceDevice.udid : undefined} destinationDir={exportPath} />
+          <AppFilesView
+            udid={sourceDevice?.is_trusted ? sourceDevice.udid : undefined}
+            destinationDir={exportPath}
+          />
         )}
 
         {currentTab === "cleanup" && (

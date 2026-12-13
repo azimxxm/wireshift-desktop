@@ -15,7 +15,7 @@ import {
   Wifi,
   Laptop,
 } from "lucide-react";
-import { ConnectedDevice } from "../types";
+import { CompanionStatus, ConnectedDevice } from "../types";
 import { titlebarProps } from "../utils/windowDrag";
 import { defineDict, useT } from "../i18n";
 
@@ -36,6 +36,12 @@ interface SidebarProps {
   onCancel: () => void;
   /** page the progress card opens when clicked */
   progressTab: TabId;
+  /** WireShift iPhone app reachable over USB (active phone only) */
+  companion?: CompanionStatus | null;
+  /** false = the app is not on the phone; true with no status = installed but closed */
+  companionInstalled?: boolean | null;
+  /** opens the install / reinstall checklist */
+  onCompanionClick?: () => void;
 }
 
 const dict = defineDict({
@@ -43,6 +49,9 @@ const dict = defineDict({
     groupTransfer: "Ko'chirish", groupBrowse: "Ko'rish", groupTools: "Asboblar",
     transfer: "Tez eksport", import: "Mac → iPhone", wifi: "Wi-Fi ulashish", mac: "Mac ↔ Mac",
     media: "Galereya", files: "Fayllar", cable: "Kabel testi", cleanup: "Tozalash", diagnostics: "Qurilma holati",
+    companionOn: "WireShift ilovasi ulangan", companionDays: "imzo: {n} kun", companionExpired: "imzo tugagan — qayta o'rnating",
+    companionNoPhotos: "ilovada Rasmlarga ruxsat yo'q",
+    companionMissing: "iPhone ilovasi o'rnatilmagan — o'rnatish", companionClosed: "WireShift ilovasi yopiq",
     devices: "Qurilmalar", rescan: "Qayta skanerlash (⌘R)", noDevice: "iPhone ulanmagan",
     stop: "To'xtatish", settings: "Sozlamalar", about: "WireShift haqida",
   },
@@ -50,6 +59,9 @@ const dict = defineDict({
     groupTransfer: "Transfer", groupBrowse: "Browse", groupTools: "Tools",
     transfer: "Quick Export", import: "Mac → iPhone", wifi: "Wi-Fi Share", mac: "Mac ↔ Mac",
     media: "Gallery", files: "Files", cable: "Cable Test", cleanup: "Clean Up", diagnostics: "Device Info",
+    companionOn: "WireShift app connected", companionDays: "signing: {n} days", companionExpired: "signing expired — reinstall",
+    companionNoPhotos: "no Photos access in the app",
+    companionMissing: "iPhone app not installed — install", companionClosed: "WireShift app is closed",
     devices: "Devices", rescan: "Rescan (⌘R)", noDevice: "No iPhone connected",
     stop: "Stop", settings: "Settings", about: "About WireShift",
   },
@@ -57,6 +69,9 @@ const dict = defineDict({
     groupTransfer: "Передача", groupBrowse: "Просмотр", groupTools: "Инструменты",
     transfer: "Быстрый экспорт", import: "Mac → iPhone", wifi: "Wi-Fi обмен", mac: "Mac ↔ Mac",
     media: "Галерея", files: "Файлы", cable: "Тест кабеля", cleanup: "Очистка", diagnostics: "Состояние устройства",
+    companionOn: "Приложение WireShift подключено", companionDays: "подпись: {n} дн.", companionExpired: "подпись истекла — переустановите",
+    companionNoPhotos: "нет доступа к «Фото» в приложении",
+    companionMissing: "приложение не установлено — установить", companionClosed: "приложение WireShift закрыто",
     devices: "Устройства", rescan: "Обновить (⌘R)", noDevice: "iPhone не подключён",
     stop: "Остановить", settings: "Настройки", about: "О WireShift",
   },
@@ -111,11 +126,14 @@ const SidebarItem: React.FC<{
   label: string;
   title?: string;
   trailing?: React.ReactNode;
-}> = ({ active, onClick, icon: Icon, label, title, trailing }) => (
+  /** small second line (device row: companion app state) */
+  subtitle?: { text: string; warn: boolean; on?: boolean };
+  onSubtitleClick?: () => void;
+}> = ({ active, onClick, icon: Icon, label, title, trailing, subtitle, onSubtitleClick }) => (
   <button
     onClick={onClick}
     title={title}
-    className={`w-full h-7 flex items-center gap-2 px-2 rounded-md text-[13px] transition-colors ${
+    className={`w-full ${subtitle ? "py-1" : "h-7"} flex items-center gap-2 px-2 rounded-md text-[13px] transition-colors ${
       active
         ? "bg-white/[0.13] text-white"
         : "text-[var(--ws-label)] hover:bg-white/[0.06]"
@@ -125,10 +143,55 @@ const SidebarItem: React.FC<{
       className={`w-4 h-4 shrink-0 ${active ? "text-[var(--ws-accent)]" : "text-[var(--ws-label-2)]"}`}
       strokeWidth={1.8}
     />
-    <span className="truncate flex-1 text-left">{label}</span>
+    <span className="min-w-0 flex-1 text-left">
+      <span className="block truncate">{label}</span>
+      {subtitle && (
+        <span
+          className={`flex items-center gap-1 truncate text-[10.5px] ${subtitle.warn ? "text-[var(--ws-orange)]" : subtitle.on ? "text-[var(--ws-green,#30d158)]" : "text-[var(--ws-label-3)]"} ${onSubtitleClick ? "hover:underline" : ""}`}
+          onClick={(e) => {
+            if (!onSubtitleClick) return;
+            e.stopPropagation();
+            onSubtitleClick();
+          }}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${subtitle.warn ? "bg-[var(--ws-orange)]" : subtitle.on ? "bg-[var(--ws-green,#30d158)]" : "bg-[var(--ws-label-3)]"}`}
+          />
+          <span className="truncate">{subtitle.text}</span>
+        </span>
+      )}
+    </span>
     {trailing}
   </button>
 );
+
+const DAY_SECS = 86_400;
+/** reinstall warning starts this many days before the free signing runs out */
+const WARN_DAYS = 2;
+
+type CompanionKey =
+  | "companionOn"
+  | "companionDays"
+  | "companionExpired"
+  | "companionNoPhotos"
+  | "companionMissing"
+  | "companionClosed";
+const companionLine = (
+  c: CompanionStatus | null,
+  installed: boolean | null,
+  t: (key: CompanionKey, vars?: Record<string, string | number>) => string,
+) => {
+  if (!c) {
+    if (installed === false) return { text: t("companionMissing"), warn: true };
+    if (installed === true) return { text: t("companionClosed"), warn: false };
+    return undefined;
+  }
+  if (c.photos !== "authorized") return { text: t("companionNoPhotos"), warn: true };
+  if (c.expires == null) return { text: t("companionOn"), warn: false, on: true };
+  const days = Math.floor((c.expires - Date.now() / 1000) / DAY_SECS);
+  if (days < 0) return { text: t("companionExpired"), warn: true };
+  return { text: `${t("companionOn")} · ${t("companionDays", { n: days })}`, warn: days <= WARN_DAYS, on: true };
+};
 
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
@@ -144,6 +207,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   progressLabel,
   onCancel,
   progressTab,
+  companion,
+  companionInstalled,
+  onCompanionClick,
 }) => {
   const t = useT(dict);
   return (
@@ -205,6 +271,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               icon={Smartphone}
               label={d.name || d.marketing_name}
               title={`${d.marketing_name} · iOS ${d.ios_version}`}
+              subtitle={d.udid === activeUdid ? companionLine(companion ?? null, companionInstalled ?? null, t) : undefined}
+              onSubtitleClick={onCompanionClick}
               trailing={
                 d.battery ? (
                   <span className="text-[11px] tabular-nums text-[var(--ws-label-3)]">

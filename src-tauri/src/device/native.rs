@@ -17,6 +17,7 @@ type DiagT = *mut c_void;
 type PlistT = *mut c_void;
 type InstT = *mut c_void;
 type HouseT = *mut c_void;
+type ConnT = *mut c_void;
 
 const IDEVICE_LOOKUP_USBMUX: c_int = 1 << 1;
 const AFC_FOPEN_RDONLY: c_int = 1;
@@ -71,6 +72,10 @@ struct Api {
     plist_get_string_val: unsafe extern "C" fn(PlistT, *mut *mut c_char),
     plist_get_bool_val: unsafe extern "C" fn(PlistT, *mut u8),
     plist_get_node_type: unsafe extern "C" fn(PlistT) -> c_int,
+    // TCP to a port an app listens on, tunnelled through usbmuxd (the USB cable)
+    idevice_connect: unsafe extern "C" fn(IdeviceT, u16, *mut ConnT) -> c_int,
+    idevice_connection_get_fd: unsafe extern "C" fn(ConnT, *mut c_int) -> c_int,
+    idevice_disconnect: unsafe extern "C" fn(ConnT) -> c_int,
 }
 
 // The function pointers are plain C symbols; the libraries live as long as the process.
@@ -152,6 +157,9 @@ fn load_api() -> Result<Api, String> {
             plist_get_string_val: sym!(plist, b"plist_get_string_val\0"),
             plist_get_bool_val: sym!(plist, b"plist_get_bool_val\0"),
             plist_get_node_type: sym!(plist, b"plist_get_node_type\0"),
+            idevice_connect: sym!(imd, b"idevice_connect\0"),
+            idevice_connection_get_fd: sym!(imd, b"idevice_connection_get_fd\0"),
+            idevice_disconnect: sym!(imd, b"idevice_disconnect\0"),
             _imd: imd,
             _plist: plist,
         })
@@ -487,6 +495,37 @@ pub fn list_shared_apps(udid: &str) -> Result<Vec<SharedApp>, String> {
 
     unsafe { (api.idevice_free)(device) };
     result
+}
+
+/// Opens a TCP connection to `port` on the phone over the USB cable (not Wi-Fi).
+/// The socket is duplicated so it stays open after the library objects are freed.
+pub fn connect_port(udid: &str, port: u16) -> Result<std::os::unix::net::UnixStream, String> {
+    use std::os::fd::FromRawFd;
+    let api = api()?;
+    let device = open_device(api, udid)?;
+    let mut conn: ConnT = std::ptr::null_mut();
+    let rc = unsafe { (api.idevice_connect)(device, port, &mut conn) };
+    if rc != 0 || conn.is_null() {
+        unsafe { (api.idevice_free)(device) };
+        return Err(format!("Telefondagi ilovaga ulanib bo'lmadi ({})", rc));
+    }
+    let mut fd: c_int = -1;
+    let dup = unsafe {
+        (api.idevice_connection_get_fd)(conn, &mut fd);
+        let copy = if fd >= 0 { libc::dup(fd) } else { -1 };
+        (api.idevice_disconnect)(conn);
+        (api.idevice_free)(device);
+        copy
+    };
+    if dup < 0 {
+        return Err("USB ulanishini olib bo'lmadi".into());
+    }
+    // SAFETY: `dup` is a fresh descriptor that nothing else owns
+    let stream = unsafe { std::os::unix::net::UnixStream::from_raw_fd(dup) };
+    // libusbmuxd leaves the socket non-blocking: reads would return EAGAIN at once
+    // instead of waiting for the phone's answer
+    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+    Ok(stream)
 }
 
 /// AFC connection rooted at one app's Documents folder (house_arrest "VendDocuments").

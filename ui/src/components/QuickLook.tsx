@@ -7,6 +7,7 @@ import {
   FileText,
   Loader2,
   AlertTriangle,
+  Trash2,
 } from "lucide-react";
 import { MediaItem } from "../types";
 import { formatBytes, mediaUrl } from "../utils/format";
@@ -20,6 +21,7 @@ const dict = defineDict({
     selectHint: "Tanlash (Enter)",
     selected: "Tanlangan",
     closeHint: "Yopish (Esc)",
+    deleteHint: "O'chirish… (⌫)",
     readFailed: "Faylni telefondan o'qib bo'lmadi",
     aaeTitle: "Rasm tahriri fayli (AAE)",
     checkPhone: "Telefon ulanganini va ekrani ochiqligini tekshiring.",
@@ -34,6 +36,7 @@ const dict = defineDict({
     selectHint: "Select (Enter)",
     selected: "Selected",
     closeHint: "Close (Esc)",
+    deleteHint: "Delete… (⌫)",
     readFailed: "Couldn't read the file from the iPhone",
     aaeTitle: "Photo edit file (AAE)",
     checkPhone: "Make sure the iPhone is connected and unlocked.",
@@ -48,6 +51,7 @@ const dict = defineDict({
     selectHint: "Выбрать (Enter)",
     selected: "Выбрано",
     closeHint: "Закрыть (Esc)",
+    deleteHint: "Удалить… (⌫)",
     readFailed: "Не удалось прочитать файл с iPhone",
     aaeTitle: "Файл правок фото (AAE)",
     checkPhone: "Убедитесь, что iPhone подключён и разблокирован.",
@@ -67,6 +71,10 @@ interface QuickLookProps {
   onToggleSelect: (path: string) => void;
   onNavigate: (index: number) => void;
   onClose: () => void;
+  /** shows the trash button; the owner opens its own delete dialog */
+  onDelete?: (path: string) => void;
+  /** another dialog is on top: leave the keyboard to it */
+  paused?: boolean;
 }
 
 /** Quick Look style preview. Video and full-size photos stream from the phone (no download). */
@@ -82,6 +90,8 @@ export const QuickLook: React.FC<QuickLookProps> = ({
   onToggleSelect,
   onNavigate,
   onClose,
+  onDelete,
+  paused,
 }) => {
   const t = useT(dict);
   const item = items[index];
@@ -108,7 +118,11 @@ export const QuickLook: React.FC<QuickLookProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === " ") {
+      if (paused) return;
+      if ((e.key === "Backspace" || e.key === "Delete") && item && onDelete) {
+        e.preventDefault();
+        onDelete(item.path);
+      } else if (e.key === "Escape" || e.key === " ") {
         e.preventDefault();
         onClose();
       } else if (e.key === "ArrowRight" && index < items.length - 1) {
@@ -133,7 +147,7 @@ export const QuickLook: React.FC<QuickLookProps> = ({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [index, items.length, item, onClose, onNavigate, onToggleSelect]);
+  }, [index, items.length, item, onClose, onNavigate, onToggleSelect, onDelete, paused]);
 
   if (!item) return null;
 
@@ -173,6 +187,15 @@ export const QuickLook: React.FC<QuickLookProps> = ({
             {selected && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
             {selected ? t("selected") : t("select")}
           </button>
+          {onDelete && (
+            <button
+              className="ws-icon-btn ws-btn-danger"
+              onClick={() => onDelete(item.path)}
+              title={t("deleteHint")}
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
           <button
             className="ws-icon-btn"
             onClick={onClose}

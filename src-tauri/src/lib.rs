@@ -25,9 +25,10 @@ async fn get_default_export_dir() -> Result<String, String> {
 #[tauri::command]
 async fn fetch_media_catalog(udid: String) -> Result<serde_json::Value, String> {
     // "Recently Deleted" files still sit in DCIM; the gallery and exports must not see them
-    let (catalog, trashed) = device::exporter::MediaCatalogSummary::fetch_visible(&udid).await?;
+    let (catalog, trashed, tags) = device::exporter::MediaCatalogSummary::fetch_visible_tagged(&udid).await?;
     let mut value = serde_json::to_value(catalog).map_err(|e| e.to_string())?;
     value["trashed"] = serde_json::to_value(trashed).map_err(|e| e.to_string())?;
+    value["tags"] = serde_json::to_value(tags).map_err(|e| e.to_string())?;
     Ok(value)
 }
 
@@ -215,6 +216,9 @@ static PHONE_DELETE_CANCELLED: std::sync::atomic::AtomicBool = std::sync::atomic
 const PHONE_DELETE_ATTEMPT_SECS: u64 = 8;
 /// 15 x 8 s = about 2 minutes in total, like before
 const PHONE_DELETE_ATTEMPTS: u32 = 15;
+/// After any ImageCaptureCore session closes (our last delete, Photos, Image Capture) macOS
+/// hides the phone for about 10 s (measured), longer than one attempt, so "not found" is retried too.
+const PHONE_NOT_FOUND_ATTEMPTS: u32 = 3;
 
 /// Stops a running phone delete (Cancel in the dialog). Files already deleted stay deleted.
 #[tauri::command]
@@ -301,21 +305,34 @@ async fn phone_delete_files(
     if ids.is_empty() {
         return Err("Bu fayllarni telefondan o'chirib bo'lmaydi".into());
     }
+    // The companion app deletes through Photos directly (fast, one confirm on the phone);
+    // without it we go through ImageCaptureCore as before
+    if let Some(result) = companion_delete(&udid, &device_paths).await {
+        let mut json = result?;
+        json["unsupported"] = serde_json::json!(unsupported);
+        return Ok(json);
+    }
     tracing::info!("phone delete: {} file(s)", ids.len());
     PHONE_DELETE_CANCELLED.store(false, std::sync::atomic::Ordering::SeqCst);
     // A helper started before the user clicks "Allow" (or unlocks the phone) keeps seeing
     // the phone as restricted, so short attempts are retried with a fresh process instead.
     let mut attempt = 0;
+    let mut not_found_attempts = 0;
     let out = loop {
         attempt += 1;
         let (status, stdout_buf) = run_phone_delete_once(&udid, &ids).await?;
         if PHONE_DELETE_CANCELLED.load(std::sync::atomic::Ordering::SeqCst) || status.code().is_none() {
             return Err("Bekor qilindi".into());
         }
-        let locked = serde_json::from_slice::<serde_json::Value>(&stdout_buf)
+        let code = serde_json::from_slice::<serde_json::Value>(&stdout_buf)
             .ok()
-            .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(|c| c == "locked"))
-            .unwrap_or(false);
+            .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(String::from));
+        if code.as_deref() == Some("device_not_found") && not_found_attempts < PHONE_NOT_FOUND_ATTEMPTS {
+            not_found_attempts += 1;
+            tracing::info!("phone delete: phone not visible yet, retrying ({}/{})", not_found_attempts, PHONE_NOT_FOUND_ATTEMPTS);
+            continue;
+        }
+        let locked = code.as_deref() == Some("locked");
         if locked && attempt < PHONE_DELETE_ATTEMPTS {
             tracing::info!("phone delete: phone locked or not allowed yet, retrying ({}/{})", attempt, PHONE_DELETE_ATTEMPTS);
             continue;
@@ -343,6 +360,170 @@ async fn phone_delete_files(
     }
     json["unsupported"] = serde_json::json!(unsupported);
     Ok(json)
+}
+
+/// Device paths -> Photos localIdentifiers, from the copied Photos database
+/// (fetched again once when some files are newer than the copy).
+async fn local_ids(udid: &str, paths: &[String]) -> Result<std::collections::HashMap<String, String>, String> {
+    let lookup = |db: std::path::PathBuf| {
+        let paths = paths.to_vec();
+        async move {
+            tokio::task::spawn_blocking(move || device::photos_db::uuids(&db, &paths))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+    };
+    let mut found = lookup(device::photos_db::cached_or_fetch(udid).await?).await?;
+    if found.len() < paths.len() {
+        found = lookup(device::photos_db::fetch(udid).await?).await?;
+    }
+    Ok(found
+        .into_iter()
+        .map(|(path, uuid)| (path, device::companion::local_identifier(&uuid)))
+        .collect())
+}
+
+/// None = companion app not reachable (use the old path). Some(result) otherwise.
+/// Companion status; if the app is installed but closed, opens it on the phone and waits for it.
+/// ImageCaptureCore says "deleted" for edited photos but Photos keeps them, so a closed app
+/// must not quietly push the delete onto that path.
+async fn companion_status_waking(udid: &str) -> Option<device::companion::Status> {
+    let read = |udid: String| async move {
+        tokio::task::spawn_blocking(move || device::companion::status(&udid)).await.ok().flatten()
+    };
+    if let Some(s) = read(udid.to_string()).await {
+        return Some(s);
+    }
+    if !device::companion_install::installed(udid).await || !device::companion_install::launch(udid).await {
+        return None;
+    }
+    for _ in 0..COMPANION_WAKE_TRIES {
+        tokio::time::sleep(std::time::Duration::from_millis(COMPANION_WAKE_STEP_MS)).await;
+        if let Some(s) = read(udid.to_string()).await {
+            tracing::info!("companion app opened for the delete");
+            return Some(s);
+        }
+    }
+    None
+}
+const COMPANION_WAKE_TRIES: u32 = 8;
+const COMPANION_WAKE_STEP_MS: u64 = 750;
+
+async fn companion_delete(udid: &str, device_paths: &[String]) -> Option<Result<serde_json::Value, String>> {
+    let status = companion_status_waking(udid).await?;
+    if !status.usable() {
+        return None;
+    }
+    let result = async {
+        let ids = local_ids(udid, device_paths).await?;
+        let wanted: Vec<String> = ids.values().cloned().collect();
+        let id = udid.to_string();
+        let reply = tokio::task::spawn_blocking(move || device::companion::delete(&id, &wanted))
+            .await
+            .map_err(|e| e.to_string())??;
+        let gone: std::collections::HashSet<&str> = reply
+            .get("deleted")
+            .and_then(|d| d.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+            .unwrap_or_default();
+        let (deleted, not_found): (Vec<String>, Vec<String>) = device_paths
+            .iter()
+            .cloned()
+            .partition(|p| ids.get(p).is_some_and(|id| gone.contains(id.as_str())));
+        tracing::info!("phone delete via companion: {} deleted, {} not found", deleted.len(), not_found.len());
+        Ok(serde_json::json!({ "deleted": deleted, "failed": [], "not_found": not_found, "via": "companion" }))
+    }
+    .await;
+    Some(result)
+}
+
+/// Requirements for installing the iPhone app (checklist rows) + whether it is installed
+#[tauri::command]
+async fn companion_checklist(udid: String) -> Result<device::companion_install::Checklist, String> {
+    Ok(device::companion_install::checklist(&udid).await)
+}
+
+/// Builds and installs the iPhone app with the free Apple ID in Xcode; stages go out as
+/// "companion-install" events (build | install | launch)
+#[tauri::command]
+async fn companion_install(app: tauri::AppHandle, udid: String) -> Result<device::companion_install::InstallOutcome, String> {
+    use tauri::Emitter;
+    let stage = move |s: &str| {
+        let _ = app.emit("companion-install", s);
+    };
+    device::companion_install::install(&udid, &stage).await
+}
+
+/// Is the WireShift iPhone app installed on this phone (cheap, no Xcode checks)
+#[tauri::command]
+async fn companion_installed(udid: String) -> Result<bool, String> {
+    Ok(device::companion_install::installed(&udid).await)
+}
+
+/// Opens the App Store page of Xcode or Xcode itself (fix buttons in the checklist)
+#[tauri::command]
+async fn companion_open_help(target: String) -> Result<(), String> {
+    device::companion_install::open_help(&target).await
+}
+
+/// Companion app state for the UI (None = not installed / not open / no USB)
+#[tauri::command]
+async fn companion_status(udid: String) -> Result<Option<device::companion::Status>, String> {
+    tokio::task::spawn_blocking(move || device::companion::status(&udid)).await.map_err(|e| e.to_string())
+}
+
+/// Mac files -> straight into iPhone Photos through the companion app.
+/// Upload progress: get_import_progress; Photos step: "companion-progress" events.
+#[tauri::command]
+async fn companion_import(app: tauri::AppHandle, udid: String, paths: Vec<String>) -> Result<serde_json::Value, String> {
+    use tauri::Emitter;
+    tokio::task::spawn_blocking(move || {
+        device::companion::import_to_photos(&udid, &paths, &mut |done, total| {
+            let _ = app.emit("companion-progress", serde_json::json!({ "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Compressed Mac files replace their originals in Photos: (device path, Mac file) pairs.
+#[tauri::command]
+async fn companion_replace(
+    app: tauri::AppHandle,
+    udid: String,
+    items: Vec<(String, String)>,
+) -> Result<serde_json::Value, String> {
+    use tauri::Emitter;
+    let paths: Vec<String> = items.iter().map(|(p, _)| p.clone()).collect();
+    let ids = local_ids(&udid, &paths).await?;
+    let mut pairs = Vec::new();
+    let mut back = std::collections::HashMap::new();
+    for (path, file) in items {
+        match ids.get(&path) {
+            Some(id) => {
+                back.insert(id.clone(), path);
+                pairs.push((id.clone(), file));
+            }
+            None => tracing::warn!("replace: {} not in Photos database", path),
+        }
+    }
+    let mut reply = tokio::task::spawn_blocking(move || {
+        device::companion::replace(&udid, &pairs, &mut |done, total| {
+            let _ = app.emit("companion-progress", serde_json::json!({ "done": done, "total": total }));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    // answer with device paths, which is what the UI knows
+    if let Some(list) = reply.get_mut("replaced").and_then(|r| r.as_array_mut()) {
+        for item in list.iter_mut() {
+            let path = item.get("original").and_then(|o| o.as_str()).and_then(|o| back.get(o)).cloned();
+            if let Some(path) = path {
+                item["path"] = serde_json::json!(path);
+            }
+        }
+    }
+    Ok(reply)
 }
 
 /// Clean-up analysis of the phone library; progress goes out as "analysis-progress" events
@@ -381,6 +562,27 @@ async fn reveal_saved_file(destination_dir: String, device_path: String) -> Resu
         .map_err(|e| e.to_string())?;
     if !status.success() {
         return Err("Finder'da ochib bo'lmadi".into());
+    }
+    Ok(())
+}
+
+/// Opens a compressed or original video in QuickTime for the before/after check
+#[tauri::command]
+async fn open_video_preview(path: String) -> Result<(), String> {
+    // only real video files: this runs `open`, so never hand it apps or scripts
+    let p = std::path::Path::new(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if !["mov", "mp4", "m4v"].contains(&ext.as_str()) || !p.is_file() {
+        return Err("Video fayl topilmadi".into());
+    }
+    let status = tokio::process::Command::new("/usr/bin/open")
+        .args(["-a", "QuickTime Player"])
+        .arg(p)
+        .status()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("Videoni ochib bo'lmadi".into());
     }
     Ok(())
 }
@@ -657,6 +859,34 @@ async fn set_app_icon(app: tauri::AppHandle, png: Option<Vec<u8>>) -> Result<(),
 }
 
 /// Slider moved: rebuild "similar" from saved Vision distances (no phone, no Vision).
+/// Copy (when needed) and re-encode phone videos on the Mac; the phone itself is not changed.
+/// Progress goes out as "compress-progress" events.
+#[tauri::command]
+async fn compress_videos(
+    app: tauri::AppHandle,
+    udid: String,
+    destination_dir: String,
+    items: Vec<(String, u64)>,
+    preset: String,
+) -> Result<Vec<device::compressor::CompressItem>, String> {
+    use tauri::Emitter;
+    let progress = move |p: device::compressor::CompressProgress| {
+        let _ = app.emit("compress-progress", p);
+    };
+    device::compressor::compress_videos(&udid, &destination_dir, items, &preset, &progress).await
+}
+
+#[tauri::command]
+fn cancel_compress() {
+    device::compressor::cancel();
+}
+
+/// System AirDrop sheet for these Mac files; true when they were sent
+#[tauri::command]
+async fn airdrop_files(paths: Vec<String>) -> Result<bool, String> {
+    device::compressor::airdrop(&paths).await
+}
+
 /// None = no saved scan yet, the UI runs a full analysis instead.
 #[tauri::command]
 async fn regroup_similar(udid: String, similar: f64) -> Result<Option<device::analysis::Report>, String> {
@@ -718,6 +948,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_app_icon,
             cancel_phone_delete,
+            compress_videos,
+            companion_status,
+            companion_checklist,
+            open_video_preview,
+            companion_installed,
+            companion_install,
+            companion_open_help,
+            companion_import,
+            companion_replace,
+            cancel_compress,
+            airdrop_files,
             disk_space,
             regroup_similar,
             get_connected_devices,

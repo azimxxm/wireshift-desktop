@@ -14,15 +14,31 @@ enum DynamicRange: String {
 /// What the encoder will produce for one preset + source.
 struct EncodePlan {
     let codec: AVVideoCodecType
-    let width: Int
-    let height: Int
+    var width: Int
+    var height: Int
     let fps: Double
     /// True when no frames are dropped, so the source's (variable) frame timing is preserved.
     let keepSourceTiming: Bool
     let bitrate: Int
     let range: DynamicRange
+    /// encoder quality 0...1 (constant-quality mode); nil = use `bitrate`
+    var quality: Double? = nil
 
     private static let frameScale = 1000.0
+
+    func with(quality: Double) -> EncodePlan {
+        var copy = self
+        copy.quality = quality
+        return copy
+    }
+
+    /// same plan rendered at another size (used to decode for the quality check)
+    func resized(_ size: CGSize) -> EncodePlan {
+        var copy = self
+        copy.width = Int(size.width)
+        copy.height = Int(size.height)
+        return copy
+    }
 
     var frameDuration: CMTime {
         CMTime(value: CMTimeValue(Self.frameScale), timescale: CMTimeScale((fps * Self.frameScale).rounded()))
@@ -70,7 +86,8 @@ enum EncodePlanner {
         let spec = spec(for: preset, display: display)
         let (width, height) = fit(display, inside: spec.box)
         let fps = min(sourceFPS, spec.maxFPS ?? sourceFPS)
-        let range: DynamicRange = spec.codec == .hevc ? sourceRange(video) : .sdr
+        // HDR is not kept on purpose: the owner wants plain SDR files (and VMAF is SDR-only)
+        let range: DynamicRange = preset == .saver ? .sdr : (spec.codec == .hevc ? sourceRange(video) : .sdr)
         let bitrate = bitrate(spec: spec, video: video, pixels: width * height, fps: fps)
         return EncodePlan(
             codec: spec.codec, width: width, height: height, fps: fps,

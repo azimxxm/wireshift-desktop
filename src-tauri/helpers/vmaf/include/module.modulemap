@@ -1,0 +1,6 @@
+module CVmaf [system] {
+    header "libvmaf/libvmaf.h"
+    link "vmaf"
+    link "c++"
+    export *
+}

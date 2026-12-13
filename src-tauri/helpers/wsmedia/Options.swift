@@ -4,7 +4,7 @@ struct Options {
     enum Command: String {
         case list = "phone-list"
         case delete = "phone-delete"
-        case analyze, probe, compress, help
+        case analyze, probe, compress, airdrop, help
     }
 
     private enum Defaults {
@@ -18,7 +18,8 @@ struct Options {
         .delete: ["--udid", "--timeout", "--files"],
         .analyze: ["--input", "--window", "--similar", "--cache"],
         .probe: ["--in"],
-        .compress: ["--in", "--out", "--preset"]
+        .compress: ["--in", "--out", "--preset"],
+        .airdrop: ["--paths-file"]
     ]
 
     static let usage = """
@@ -30,6 +31,7 @@ struct Options {
       wsmedia analyze --input <list.json> [--window <sec, default 300>] [--similar <distance, 0 = default>] [--cache <file.json>]
       wsmedia probe --in <video>
       wsmedia compress --in <video> --out <file.mp4> --preset reels|tiktok|youtube1080|youtube4k|saver
+      wsmedia airdrop --paths-file <list.txt, one absolute path per line>
 
     stdout: one JSON document. stderr: log lines and JSON progress lines.
     Exit 0 on success, 1 on error with {"error", "code"} on stdout.
@@ -47,6 +49,8 @@ struct Options {
     var inPath: String?
     var outPath: String?
     var preset: CompressPreset?
+    /// airdrop: files to send (read from --paths-file, so names with commas are fine)
+    var paths: [String] = []
 
     static func parse(_ args: [String]) throws -> Options {
         guard let first = args.first else { throw ToolError.usage("Missing command") }
@@ -82,6 +86,7 @@ struct Options {
         case "--in": inPath = value
         case "--out": outPath = value
         case "--preset": preset = try Self.preset(value)
+        case "--paths-file": paths = try Self.lines(of: value)
         default:
             throw ToolError.usage("Unknown option \(flag)")
         }
@@ -97,6 +102,8 @@ struct Options {
             throw ToolError.usage("probe needs --in <file>")
         case .compress where inPath == nil || outPath == nil || preset == nil:
             throw ToolError.usage("compress needs --in, --out and --preset")
+        case .airdrop where paths.isEmpty:
+            throw ToolError.usage("airdrop needs --paths-file <list.txt>")
         default:
             return
         }
@@ -108,6 +115,13 @@ struct Options {
             throw ToolError.usage("--preset must be one of: \(names)")
         }
         return parsed
+    }
+
+    private static func lines(of file: String) throws -> [String] {
+        guard let text = try? String(contentsOfFile: file, encoding: .utf8) else {
+            throw ToolError.usage("Cannot read \(file)")
+        }
+        return text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     private static func number(_ value: String, flag: String, allowZero: Bool) throws -> Double {
