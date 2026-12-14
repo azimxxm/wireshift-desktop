@@ -19,6 +19,14 @@ use tokio_util::sync::CancellationToken;
 pub use netinfo::NetInfo;
 pub use sender::Picked;
 
+/// Thunderbolt Bridge gets a link-local 169.254.x.x address, everything else is the normal network
+pub(crate) fn link_kind(ip: std::net::IpAddr) -> &'static str {
+    match ip {
+        std::net::IpAddr::V4(v4) if v4.is_link_local() => "cable",
+        _ => "wifi",
+    }
+}
+
 /// fixed port when free, so firewalls see the same rule every time
 const PREFERRED_PORT: u16 = 47820;
 
@@ -75,6 +83,7 @@ pub struct RecvView {
     pub files: usize,
     pub roots: Vec<String>,
     pub folder: String,
+    pub link: Option<&'static str>,
     pub elapsed_ms: u64,
 }
 
@@ -229,6 +238,7 @@ fn recv_view() -> Option<RecvView> {
         R::Cancelled(m) => ("cancelled", Some(m)),
     };
     let finished = *s.finished.lock().unwrap_or_else(|p| p.into_inner());
+    let link = *s.link.lock().unwrap_or_else(|p| p.into_inner());
     Some(RecvView {
         from_name: s.from_name.clone(),
         from_model: s.from_model.clone(),
@@ -240,6 +250,7 @@ fn recv_view() -> Option<RecvView> {
         files: s.manifest.files.len(),
         roots: s.manifest.roots.iter().take(5).cloned().collect(),
         folder: s.reveal_path().to_string_lossy().into_owned(),
+        link,
         elapsed_ms: ms(s.started, finished),
     })
 }
@@ -333,6 +344,12 @@ pub fn received_folder() -> Option<String> {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn thunderbolt_address_is_cable() {
+        assert_eq!(link_kind("169.254.34.198".parse().unwrap()), "cable");
+        assert_eq!(link_kind("192.168.0.156".parse().unwrap()), "wifi");
+    }
 
     fn write_file(path: &std::path::Path, len: usize, seed: u8) {
         let data: Vec<u8> = (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed)).collect();

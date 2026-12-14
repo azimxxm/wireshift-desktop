@@ -27,7 +27,7 @@ const dict = defineDict({
     receiving: "Qabul qilinmoqda", senderPaused: "Yuboruvchi pauza qildi", interrupted: "Aloqa uzildi — yuboruvchi kutilmoqda",
     received: "Qabul qilindi", recvFailed: "Qabul qilib bo'lmadi",
     interruptedNote: "Qabul qilingan qism saqlangan. Aloqa tiklanishi bilan davom etadi.",
-    showInFinder: "Finder'da ko'rsatish",
+    showInFinder: "Finder'da ko'rsatish", viaCable: "Kabel", viaWifi: "Wi-Fi",
   },
   en: {
     size: "Size", time: "Time", average: "Average", speed: "Speed", left: "Left", filesCount: "{n} files",
@@ -38,7 +38,7 @@ const dict = defineDict({
     waitNote: "Click \"Accept\" on {name}'s screen.", codeMatch: "The code on {name} must match this one",
     pause: "Pause", resume: "Resume", cancel: "Cancel", retry: "Try Again", sendAgain: "Send More", close: "Close",
     receiving: "Receiving", senderPaused: "The sender paused", interrupted: "Connection lost — waiting for the sender",
-    received: "Received", recvFailed: "Couldn't receive",
+    received: "Received", recvFailed: "Couldn't receive", viaCable: "Cable", viaWifi: "Wi-Fi",
     interruptedNote: "The part already received is saved. It will continue once the connection is back.",
     showInFinder: "Show in Finder",
   },
@@ -51,7 +51,7 @@ const dict = defineDict({
     waitNote: "Нажмите «Принять» на экране {name}.", codeMatch: "Код на {name} должен совпадать с этим",
     pause: "Пауза", resume: "Продолжить", cancel: "Отменить", retry: "Повторить", sendAgain: "Отправить ещё", close: "Закрыть",
     receiving: "Получение", senderPaused: "Отправитель поставил на паузу", interrupted: "Связь потеряна — ожидание отправителя",
-    received: "Получено", recvFailed: "Не удалось получить",
+    received: "Получено", recvFailed: "Не удалось получить", viaCable: "Кабель", viaWifi: "Wi-Fi",
     interruptedNote: "Уже полученная часть сохранена. Передача продолжится при восстановлении связи.",
     showInFinder: "Показать в Finder",
   },
@@ -196,6 +196,13 @@ const Card: React.FC<{
           ) : m.link === "wifi" ? (
             <Wifi className="w-3.5 h-3.5 shrink-0" />
           ) : null}
+          {m.link && (
+            <span
+              className={`shrink-0 font-medium ${m.link === "cable" ? "text-[var(--ws-green)]" : ""}`}
+            >
+              {t(m.link === "cable" ? "viaCable" : "viaWifi")} ·
+            </span>
+          )}
           <span className="truncate" title={m.current ?? undefined}>
             {!finished && m.current
               ? m.current
@@ -379,6 +386,7 @@ export const ReceiveCard: React.FC<RecvProps> = ({
     done: receive.done,
     speed,
     files: receive.files,
+    link: receive.link,
     elapsedMs: receive.elapsed_ms,
   };
   return (

@@ -28,8 +28,8 @@ import { defineDict, useT } from "../../i18n";
 const dict = defineDict({
   uz: {
     cable: "Kabel", searching: "Boshqa Mac qidirilmoqda…", visible: "{name} tarmoqda ko'rinib turibdi.",
-    searchHint: "Ikkinchi Mac'da ham WireShift ochilib, «Boshlash» bosilgan bo'lishi kerak. Ikkalasi bitta Wi-Fi tarmog'ida bo'lsin.",
-    rule1: "Ikkala Mac bitta Wi-Fi tarmog'ida (bitta routerda) bo'lsin",
+    searchHint: "Ikkinchi Mac'da ham WireShift ochilib, «Boshlash» bosilgan bo'lishi kerak. Ikkalasi bitta Wi-Fi tarmog'ida yoki Thunderbolt kabel bilan ulangan bo'lsin.",
+    rule1: "Ikkala Mac bitta Wi-Fi tarmog'ida (bitta routerda) yoki Thunderbolt kabel bilan ulangan bo'lsin",
     rule2: "Router 2.4 va 5 GHz tarmoq bersa — ikkala Mac'ni ham 5 GHz (…5G) tarmoqqa ulang: 5–10 marta tez",
     rule3: "Ikkala Mac'da WireShift ochiq va «Boshlash» bosilgan bo'lsin",
     rule4: "Birinchi marta «Local Network» ruxsati so'raladi — «Allow» bosing",
@@ -42,7 +42,7 @@ const dict = defineDict({
     files: "Fayllar…", folder: "Papka…", filesCount: "{n} ta fayl", removeFromList: "Ro'yxatdan olib tashlash",
     addMore: "Yana fayl qo'shish", add: "Qo'shish", clear: "Tozalash", sendTo: "{name}'ga yuborish",
     pickDirTitle: "Yuboriladigan papkalar", pickFilesTitle: "Yuboriladigan fayllar", recvDirTitle: "Qabul qilingan fayllar papkasi",
-    thisMac: "Bu Mac", subtitle: "Wi-Fi orqali · sozlamasiz",
+    thisMac: "Bu Mac", subtitle: "Wi-Fi orqali · sozlamasiz", subtitleCable: "Thunderbolt kabel orqali · sozlamasiz",
     whichMac: "Qaysi Mac'ga yuboramiz?", nearby: "{n} ta Mac yaqinda",
     onlineNote: "Yoqilgan — boshqa Mac'lar sizni ko'radi va yubora oladi", offlineNote: "O'chiq — boshqa Mac'lar sizni ko'rmaydi",
     finishFirst: "Avval yuborishni tugating", hide: "Tarmoqdan yashirinish", stop: "To'xtatish",
@@ -51,8 +51,8 @@ const dict = defineDict({
   },
   en: {
     cable: "Cable", searching: "Looking for another Mac…", visible: "{name} is visible on the network.",
-    searchHint: "WireShift must be open on the other Mac with \"Start\" clicked. Both must be on the same Wi-Fi network.",
-    rule1: "Both Macs must be on the same Wi-Fi network (the same router)",
+    searchHint: "WireShift must be open on the other Mac with \"Start\" clicked. Both must be on the same Wi-Fi network or joined by a Thunderbolt cable.",
+    rule1: "Both Macs must be on the same Wi-Fi network (the same router) or joined by a Thunderbolt cable",
     rule2: "If the router offers 2.4 and 5 GHz networks, connect both Macs to the 5 GHz (…5G) one: 5–10 times faster",
     rule3: "WireShift must be open on both Macs with \"Start\" clicked",
     rule4: "The first time, macOS asks for \"Local Network\" access — click \"Allow\"",
@@ -65,7 +65,7 @@ const dict = defineDict({
     files: "Files…", folder: "Folder…", filesCount: "{n} files", removeFromList: "Remove from list",
     addMore: "Add more files", add: "Add", clear: "Clear", sendTo: "Send to {name}",
     pickDirTitle: "Folders to send", pickFilesTitle: "Files to send", recvDirTitle: "Folder for received files",
-    thisMac: "This Mac", subtitle: "Over Wi-Fi · no setup",
+    thisMac: "This Mac", subtitle: "Over Wi-Fi · no setup", subtitleCable: "Over Thunderbolt cable · no setup",
     whichMac: "Which Mac to send to?", nearby: "{n} Mac nearby",
     onlineNote: "On — other Macs can see you and send files", offlineNote: "Off — other Macs can't see you",
     finishFirst: "Finish sending first", hide: "Hide from the network", stop: "Stop",
@@ -74,8 +74,8 @@ const dict = defineDict({
   },
   ru: {
     cable: "Кабель", searching: "Поиск другого Mac…", visible: "{name} виден в сети.",
-    searchHint: "На втором Mac должен быть открыт WireShift с нажатой кнопкой «Начать». Оба должны быть в одной сети Wi-Fi.",
-    rule1: "Оба Mac должны быть в одной сети Wi-Fi (на одном роутере)",
+    searchHint: "На втором Mac должен быть открыт WireShift с нажатой кнопкой «Начать». Оба должны быть в одной сети Wi-Fi или соединены кабелем Thunderbolt.",
+    rule1: "Оба Mac должны быть в одной сети Wi-Fi (на одном роутере) или соединены кабелем Thunderbolt",
     rule2: "Если роутер раздаёт сети 2,4 и 5 ГГц — подключите оба Mac к сети 5 ГГц (…5G): в 5–10 раз быстрее",
     rule3: "На обоих Mac должен быть открыт WireShift с нажатой кнопкой «Начать»",
     rule4: "В первый раз появится запрос «Локальная сеть» — нажмите «Allow»",
@@ -88,7 +88,7 @@ const dict = defineDict({
     files: "Файлы…", folder: "Папка…", filesCount: "Файлов: {n}", removeFromList: "Убрать из списка",
     addMore: "Добавить ещё файлы", add: "Добавить", clear: "Очистить", sendTo: "Отправить на {name}",
     pickDirTitle: "Папки для отправки", pickFilesTitle: "Файлы для отправки", recvDirTitle: "Папка для полученных файлов",
-    thisMac: "Этот Mac", subtitle: "По Wi-Fi · без настройки",
+    thisMac: "Этот Mac", subtitle: "По Wi-Fi · без настройки", subtitleCable: "По кабелю Thunderbolt · без настройки",
     whichMac: "На какой Mac отправить?", nearby: "Mac поблизости: {n}",
     onlineNote: "Включено — другие Mac видят вас и могут отправлять файлы", offlineNote: "Выключено — другие Mac вас не видят",
     finishFirst: "Сначала завершите отправку", hide: "Скрыться из сети", stop: "Остановить",
@@ -409,6 +409,12 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
   const send = status?.send ?? null;
   const receive = status?.receive ?? null;
   const sendLive = isSendLive(status);
+  // a live transfer knows its real link; before that, a cable-reachable Mac nearby is enough
+  const overCable = send?.link
+    ? send.link === "cable"
+    : receive?.link
+      ? receive.link === "cable"
+      : (selected?.cable ?? false);
 
   const addPaths = useCallback(async (paths: string[]) => {
     if (paths.length === 0) return;
@@ -491,7 +497,7 @@ export const MacLinkView: React.FC<Props> = ({ status, speeds, refresh }) => {
 
   return (
     <>
-      <PageHeader title="Mac ↔ Mac" subtitle={t("subtitle")} />
+      <PageHeader title="Mac ↔ Mac" subtitle={t(overCable ? "subtitleCable" : "subtitle")} />
 
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-[760px] mx-auto px-6 py-6 space-y-5">

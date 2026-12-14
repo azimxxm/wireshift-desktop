@@ -115,6 +115,8 @@ pub struct Session {
     pub done_bytes: AtomicU64,
     /// bytes over the network in this run (speed meter)
     pub counter: AtomicU64,
+    /// "cable" (Thunderbolt Bridge) or "wifi", from the sender's address
+    pub link: Mutex<Option<&'static str>>,
     pub state: Mutex<RecvState>,
     /// current control connection; replaced when the sender reconnects
     attempt: Mutex<CancellationToken>,
@@ -301,6 +303,7 @@ fn new_session(saved: Option<Saved>, offer: &OfferInfo) -> Arc<Session> {
         done: Mutex::new(done),
         done_bytes: AtomicU64::new(done_bytes),
         counter: AtomicU64::new(0),
+        link: Mutex::new(None),
         state: Mutex::new(RecvState::Receiving),
         attempt: Mutex::new(CancellationToken::new()),
         local_cancel: CancellationToken::new(),
@@ -554,6 +557,9 @@ async fn run_control(mut stream: TcpStream, s: Arc<Session>, secret: Option<Stri
         t.clone()
     };
     s.counter.store(0, Ordering::Relaxed);
+    if let Ok(addr) = stream.peer_addr() {
+        *lock(&s.link) = Some(super::link_kind(addr.ip()));
+    }
     let done: Vec<u32> = lock(&s.done).iter().copied().collect();
     write_msg(&mut stream, &Msg::Accept { token, secret, done }).await.map_err(|e| e.to_string())?;
     s.set_state(RecvState::Receiving);

@@ -356,7 +356,7 @@ async fn attempt(s: &Arc<Session>, last_ok: &mut Instant) -> Result<(), Stop> {
     let (mut control, addr) = connect(s).await?;
     let _ = control.set_nodelay(true);
     *lock(&s.last_addr) = Some(addr);
-    *lock(&s.link) = Some(if addr.ip().to_string().starts_with("169.254.") { "cable" } else { "wifi" });
+    *lock(&s.link) = Some(super::link_kind(addr.ip()));
 
     let resume_token = lock(&s.token).clone();
     let sent_secret = store::secret_for(&s.peer_id);
