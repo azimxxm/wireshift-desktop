@@ -292,6 +292,7 @@ export interface MacReceive {
   files: number;
   roots: string[];
   folder: string;
+  link: "cable" | "wifi" | null;
   elapsed_ms: number;
 }
 

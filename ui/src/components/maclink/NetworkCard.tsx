@@ -14,6 +14,7 @@ const dict = defineDict({
     noInfo: "ma'lumot yo'q",
     slowPre: "{name}", slowPost: "'da — bu sekin (~5–10 MB/s). Routeringizda ikkinchi, odatda «…5G» nomli tarmoq bor: ikkala Mac'ni ham o'shanga ulang.",
     wifiSettings: "Wi-Fi sozlamalari",
+    cableTitle: "Thunderbolt kabel — eng tez", cableNote: "{name} bilan to'g'ridan-to'g'ri · fayllar kabel orqali ketadi",
     diffChannel: "Ikki Mac har xil kanalda ({a} va {b}) — ehtimol routerning har xil tarmoqlarida. Ikkalasini ham 5G tarmoqqa ulang.",
   },
   en: {
@@ -26,6 +27,7 @@ const dict = defineDict({
     noInfo: "no info",
     slowPre: "{name} is on", slowPost: " — that's slow (~5–10 MB/s). Your router usually has a second network, often named \"…5G\": connect both Macs to it.",
     wifiSettings: "Wi-Fi Settings",
+    cableTitle: "Thunderbolt cable — fastest", cableNote: "Direct to {name} · files go over the cable",
     diffChannel: "The two Macs are on different channels ({a} and {b}) — probably different networks of the router. Connect both to the 5G network.",
   },
   ru: {
@@ -38,6 +40,7 @@ const dict = defineDict({
     noInfo: "нет данных",
     slowPre: "{name} работает на", slowPost: " — это медленно (~5–10 МБ/с). У роутера обычно есть вторая сеть, чаще всего с именем «…5G»: подключите оба Mac к ней.",
     wifiSettings: "Настройки Wi-Fi",
+    cableTitle: "Кабель Thunderbolt — быстрее всего", cableNote: "Напрямую с {name} · файлы идут по кабелю",
     diffChannel: "Два Mac на разных каналах ({a} и {b}) — вероятно, в разных сетях роутера. Подключите оба к сети 5G.",
   },
 });
@@ -114,6 +117,8 @@ export const NetworkCard: React.FC<Props> = ({ net, myName, peer }) => {
   }
 
   const signal = signalLabel(net.signal_dbm);
+  // a cable to the peer beats any Wi-Fi advice: transfers go over it
+  const cable = !!peer?.cable;
   const slowHere = isSlowBand(net.band);
   const peerNet = peer?.net;
   const slowThere = isSlowBand(peerNet?.band);
@@ -128,12 +133,23 @@ export const NetworkCard: React.FC<Props> = ({ net, myName, peer }) => {
     (r): r is number => !!r,
   );
   const pairMBps =
-    net.kind === "ethernet" && !peerNet?.rate_mbps
+    cable || (net.kind === "ethernet" && !peerNet?.rate_mbps)
       ? null
       : estimateMBps(rates.length ? Math.min(...rates) : null);
 
   return (
     <div className="px-[14px] py-3 space-y-2.5 border-t border-[var(--ws-separator)]">
+      {cable && peer && (
+        <div className="flex items-center gap-3">
+          <Cable className="w-4 h-4 shrink-0 text-[var(--ws-green)]" />
+          <div className="min-w-0">
+            <div className="text-[13px] text-white truncate">{t("cableTitle")}</div>
+            <div className="text-[11px] text-[var(--ws-label-3)] truncate">
+              {t("cableNote", { name: peer.name })}
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex items-center gap-3">
           {net.kind === "ethernet" ? (
@@ -201,7 +217,7 @@ export const NetworkCard: React.FC<Props> = ({ net, myName, peer }) => {
         </div>
       )}
 
-      {(slowHere || slowThere) && (
+      {!cable && (slowHere || slowThere) && (
         <div className="ws-mac-warn">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <div className="flex-1 text-[12px] leading-relaxed">
@@ -220,7 +236,7 @@ export const NetworkCard: React.FC<Props> = ({ net, myName, peer }) => {
           )}
         </div>
       )}
-      {!slowHere && !slowThere && differentChannel && (
+      {!cable && !slowHere && !slowThere && differentChannel && (
         <p className="text-[12px] text-[var(--ws-orange)]">
           {t("diffChannel", { a: net.channel ?? "", b: peerNet?.channel ?? "" })}
         </p>
